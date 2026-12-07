@@ -87,7 +87,7 @@ export function SettingsView({ onClose, onLogout }: SettingsViewProps) {
 
             <button className="clipinsights__logoutBtn" onClick={onLogout}>
               <LogoutIcon />
-              Log out
+              Sign out
             </button>
           </>
         )}

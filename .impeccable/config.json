@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "render-harness.html"
+        ],
+        "createdAt": "2026-12-07T12:07:46.774Z",
+        "reason": "Claude triage: .clipinsights__typing is the chat 'thinking' indicator, shown only while the panel awaits a live AI reply; motion is tied to real state"
+      }
+    ]
+  }
+}

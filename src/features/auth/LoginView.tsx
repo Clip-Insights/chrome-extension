@@ -41,10 +41,12 @@ export function LoginView({ onLogin, onGoogleLogin, onBack }: LoginViewProps) {
 
   return (
     <div id="clipinsights__loginContainer">
-      <h4 className="clipinsights__h4">Log in</h4>
+      <h4 className="clipinsights__h4">Sign in</h4>
       <input
         type="email"
-        placeholder="Email"
+        placeholder="Email address"
+        aria-label="Email address"
+        autoComplete="email"
         className="clipinsights__loginInputs"
         id="clipinsights__emailInput"
         value={email}
@@ -54,6 +56,8 @@ export function LoginView({ onLogin, onGoogleLogin, onBack }: LoginViewProps) {
         <input
           type={showPassword ? 'text' : 'password'}
           placeholder="Password"
+          aria-label="Password"
+          autoComplete="current-password"
           className="clipinsights__loginInputs"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -74,7 +78,7 @@ export function LoginView({ onLogin, onGoogleLogin, onBack }: LoginViewProps) {
         disabled={busy || googleBusy}
         onClick={() => void submit()}
       >
-        {busy ? 'Verifying…' : 'Log in'}
+        {busy ? 'Signing in…' : 'Sign in'}
       </button>
       <div className="clipinsights__loginDivider" aria-hidden="true">
         <span>or</span>
@@ -87,12 +91,12 @@ export function LoginView({ onLogin, onGoogleLogin, onBack }: LoginViewProps) {
         onClick={() => void submitGoogle()}
       >
         <GoogleGIcon />
-        <span>{googleBusy ? 'Signing in…' : 'Sign in with Google'}</span>
+        <span>{googleBusy ? 'Signing in…' : 'Continue with Google'}</span>
       </button>
       <p id="clipinsights__registrationLink">
-        Don't have an account?
+        New to Clip Insights?
         <a href={`${WEB_APP_URL}/signup`} target="_blank" rel="noreferrer">
-          Register!
+          Create an account
         </a>
       </p>
       <button className="clipinsights__button clipinsights__btnGhost" onClick={onBack}>

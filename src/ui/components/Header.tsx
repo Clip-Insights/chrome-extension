@@ -11,7 +11,7 @@ interface HeaderProps {
 
 export function Header({ authStatus, onAuthClick }: HeaderProps) {
   const loggedIn = authStatus === 'logged-in';
-  const label = loggedIn ? 'Settings' : 'Login';
+  const label = loggedIn ? 'Settings' : 'Sign in';
   return (
     <div id="clipinsights__top-container">
       <a href={WEB_APP_URL} target="_blank" rel="noreferrer" id="clipinsights__logo" aria-label="Clip Insights web app">
@@ -22,7 +22,7 @@ export function Header({ authStatus, onAuthClick }: HeaderProps) {
       <button id="clipinsights__loginBtn" className="clipinsights__button" onClick={onAuthClick}>
         {loggedIn ? <SettingsIcon /> : <LoginIcon />}
         <span>{label}</span>
-        <span className="clipinsights__btnTooltip">{loggedIn ? 'Account & plan' : 'Login to your account'}</span>
+        <span className="clipinsights__btnTooltip">{loggedIn ? 'Account & plan' : 'Sign in to your account'}</span>
       </button>
     </div>
   );

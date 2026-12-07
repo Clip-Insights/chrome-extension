@@ -28,10 +28,10 @@ export function isTokenExpired(token: string | null): boolean {
 export async function login(email: string, password: string): Promise<LoginResult> {
   try {
     const { ok, data } = await apiLogin(email, password);
-    if (!ok) return { ok: false, message: data.msg ?? 'Login failed. Please check your credentials.' };
+    if (!ok) return { ok: false, message: data.msg ?? 'Sign-in failed. Check your email and password.' };
     await storeToken('access', data.token.access);
     await storeToken('refresh', data.token.refresh);
-    return { ok: true, message: 'Login successful' };
+    return { ok: true, message: 'Signed in' };
   } catch {
     return { ok: false, message: 'An error occurred while logging in. Please try again.' };
   }
@@ -50,7 +50,7 @@ export async function googleLogin(): Promise<LoginResult> {
     }
     await storeToken('access', data.token.access);
     await storeToken('refresh', data.token.refresh);
-    return { ok: true, message: 'Login successful' };
+    return { ok: true, message: 'Signed in' };
   } catch (err) {
     const msg = err instanceof Error ? err.message.trim() : '';
     return { ok: false, message: msg || 'Google sign-in failed. Please try again.' };

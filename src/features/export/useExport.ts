@@ -52,7 +52,7 @@ export function useExport(): UseExport {
   const uploadPdf = useCallback(async () => {
     const token = await getValidAccessToken();
     if (!token) {
-      show('Please log in to upload your PDF.', 'info');
+      show('Sign in to upload your PDF.', 'info');
       return;
     }
     try {

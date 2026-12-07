@@ -1,8 +1,8 @@
 /*
  * Clip Insights panel styles, scoped to the Shadow DOM (mount.tsx).
  *
- * Design system: one indigo brand identity, a single compact type scale, and a
- * 4px spacing rhythm. The whole panel is a fixed-height card (--ci-panel-height);
+ * Design system: the same brand tokens, typeface (Inter) and radius scale as the
+ * web app and website, a single compact type scale, and a 4px spacing rhythm. The whole panel is a fixed-height card (--ci-panel-height);
  * every view lays out as a flex column inside it and its own scroll region absorbs
  * overflow, so switching views never changes the panel's height or makes it jump.
  */
@@ -20,22 +20,35 @@
 }
 
 #clip-insights-notepad {
-  /* Brand palette */
-  --ci-accent: #4255ff;
-  --ci-accent-strong: #2d3cc1;
-  --ci-accent-soft: #edefff;
-  --ci-ink: #26283b;
-  --ci-text: #4b4d63;
-  --ci-muted: #8a8da3;
-  --ci-line: #e7e8f0;
-  --ci-surface: #ffffff;
-  --ci-canvas: #f7f8fc;
+  /* Brand palette: the same values as theme.css in the web app and website.
+   * Keep them in step (web token in brackets). */
+  --ci-accent: #4255ff;        /* [primary] brand blue */
+  --ci-accent-strong: #2d3cc1; /* [primary-hover] */
+  --ci-accent-soft: #e9ecff;   /* [secondary] soft blue highlight */
+  --ci-ink: #202331;           /* [foreground] headings */
+  --ci-text: #202331;          /* [foreground] body text */
+  --ci-muted: #626571;         /* [muted-foreground] secondary text, placeholders */
+  --ci-line: #deded9;          /* [border] dividers, card edges */
+  --ci-input: #deded9;         /* [input] form control borders, same line as buttons */
+  --ci-surface: #fffefa;       /* [card] the panel itself */
+  --ci-canvas: #f6f5f1;        /* [background] insets inside the panel */
+  --ci-subtle: #eeede7;        /* [muted / accent] hover fills */
+  --ci-danger: #c42a2a;        /* [destructive] */
+  --ci-success: #1a7348;       /* [success] */
+  --ci-warning: #8f5600;       /* [warning] */
+  --ci-focus-ring: 0 0 0 3px rgb(66 85 255 / 0.5); /* [ring] at 50%, as on the web */
+
+  /* Radius scale, as on the web: sm 4, md 6, lg 8 (controls), xl 12 (cards). */
+  --ci-radius-sm: 4px;
+  --ci-radius-md: 6px;
+  --ci-radius-lg: 8px;
+  --ci-radius-xl: 12px;
 
   /* The single source of truth for the panel height. */
   --ci-panel-height: 450px;
 
   position: relative;
-  font-family: 'Roboto', 'Inter', system-ui, sans-serif;
+  font-family: 'Clip Insights Inter', Inter, system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.5;
   color: var(--ci-text);
@@ -64,8 +77,8 @@
   padding: 14px;
   color: var(--ci-text);
   border: 1px solid var(--ci-line);
-  border-radius: 14px;
-  box-shadow: 0 8px 22px rgba(38, 40, 59, 0.12);
+  border-radius: var(--ci-radius-xl);
+  box-shadow: 0 8px 22px rgba(32, 35, 49, 0.12);
   overflow: hidden;
 }
 
@@ -103,7 +116,7 @@
   gap: 8px;
   color: var(--ci-ink);
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -161,10 +174,10 @@
   justify-content: center;
   gap: 3px;
   border: 1px solid var(--ci-line);
-  border-radius: 9px;
+  border-radius: var(--ci-radius-lg);
   background-color: var(--ci-surface);
   color: var(--ci-ink);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -200,7 +213,7 @@
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--ci-line);
-  border-radius: 8px;
+  border-radius: var(--ci-radius-lg);
   background-color: var(--ci-surface);
   color: var(--ci-ink);
   font-size: 11px;
@@ -234,8 +247,8 @@
   font-family: inherit;
   color: var(--ci-text);
   padding: 9px 11px;
-  border: 1.5px solid var(--ci-line);
-  border-radius: 9px;
+  border: 1px solid var(--ci-input);
+  border-radius: var(--ci-radius-lg);
   font-size: 13px;
   line-height: 1.4;
   outline: none;
@@ -257,6 +270,7 @@
 
 #clipinsights__noteInput:focus {
   border-color: var(--ci-accent);
+  box-shadow: var(--ci-focus-ring);
 }
 
 #clipinsights__addNoteBtn {
@@ -267,7 +281,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--ci-line);
-  border-radius: 9px;
+  border-radius: var(--ci-radius-lg);
   background-color: var(--ci-surface);
   color: var(--ci-ink);
 }
@@ -292,7 +306,7 @@
   background-color: var(--ci-canvas);
   padding: 10px;
   border: 1px solid var(--ci-line);
-  border-radius: 10px;
+  border-radius: var(--ci-radius-lg);
   scrollbar-width: thin;
   scrollbar-color: var(--ci-accent) transparent;
 }
@@ -323,7 +337,7 @@
 .clipinsights__screenshot {
   width: 100%;
   height: auto;
-  border-radius: 8px;
+  border-radius: var(--ci-radius-lg);
   border: 1px solid var(--ci-line);
   margin-bottom: 8px;
   display: block;
@@ -350,7 +364,7 @@
   font-weight: 600;
   color: var(--ci-accent);
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--ci-radius-sm);
   transition: color 0.15s ease;
 }
 
@@ -378,7 +392,7 @@
 .clipinsights__delete-btn {
   background: rgba(255, 255, 255, 0.85);
   border: none;
-  border-radius: 5px;
+  border-radius: var(--ci-radius-sm);
   width: 17px;
   height: 17px;
   cursor: pointer;
@@ -386,7 +400,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #6b7280;
+  color: var(--ci-muted);
   position: relative;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -397,8 +411,8 @@
 }
 
 .clipinsights__delete-btn:hover {
-  background-color: #fee2e2;
-  color: #dc2626;
+  background-color: color-mix(in srgb, var(--ci-danger) 10%, var(--ci-surface));
+  color: var(--ci-danger);
 }
 
 /* The delete button hugs the screenshot's right edge; right-align its tooltip
@@ -420,7 +434,7 @@
 .clipinsights__note-menu-btn {
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--ci-radius-md);
   cursor: pointer;
   padding: 2px 4px;
   display: flex;
@@ -447,8 +461,8 @@
   min-width: 116px;
   background-color: var(--ci-surface);
   border: 1px solid var(--ci-line);
-  border-radius: 8px;
-  box-shadow: 0 6px 18px rgba(38, 40, 59, 0.16);
+  border-radius: var(--ci-radius-lg);
+  box-shadow: 0 6px 18px rgba(32, 35, 49, 0.16);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -471,11 +485,11 @@
 }
 
 .clipinsights__note-menu-danger {
-  color: #dc2626;
+  color: var(--ci-danger);
 }
 
 .clipinsights__note-menu-danger:hover {
-  background-color: #fee2e2 !important;
+  background-color: color-mix(in srgb, var(--ci-danger) 10%, var(--ci-surface)) !important;
 }
 
 .clipinsights__note-edit {
@@ -484,7 +498,7 @@
   width: 100%;
   padding: 9px;
   border: 1.5px solid var(--ci-accent);
-  border-radius: 8px;
+  border-radius: var(--ci-radius-lg);
   font-size: 13px;
   line-height: 1.4;
   outline: none;
@@ -509,7 +523,7 @@
 
 #clipinsights__loginContainer h4.clipinsights__h4 {
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ci-ink);
   margin-bottom: 16px;
 }
@@ -521,18 +535,18 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  border-radius: 9px;
-  border: 1.5px solid var(--ci-line);
+  border-radius: var(--ci-radius-lg);
+  border: 1px solid var(--ci-input);
   background-color: var(--ci-surface);
   color: var(--ci-ink);
   font-size: 13px;
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(38, 40, 59, 0.06);
+  box-shadow: 0 1px 2px rgba(32, 35, 49, 0.06);
 }
 
 .clipinsights__googleBtn:hover:not(:disabled) {
   background-color: var(--ci-canvas);
-  border-color: #dadce0;
+  border-color: var(--ci-input);
 }
 
 .clipinsights__googleBtn:focus-visible {
@@ -548,8 +562,8 @@
   display: block;
   width: 100%;
   padding: 10px 12px;
-  border: 1.5px solid var(--ci-line);
-  border-radius: 9px;
+  border: 1px solid var(--ci-input);
+  border-radius: var(--ci-radius-lg);
   font-size: 13px;
   font-family: inherit;
   outline: none;
@@ -557,6 +571,7 @@
 
 .clipinsights__loginInputs:focus {
   border-color: var(--ci-accent);
+  box-shadow: var(--ci-focus-ring);
 }
 
 #clipinsights__emailInput {
@@ -583,7 +598,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--ci-radius-md);
   background: transparent;
   color: var(--ci-muted);
   cursor: pointer;
@@ -636,7 +651,8 @@
   padding: 0 32px;
 }
 
-.clipinsights__signupText {
+/* ID-scoped so it outranks the `#clip-insights-notepad p { margin: 0 }` reset. */
+#clip-insights-notepad .clipinsights__signupText {
   font-size: 13px;
   line-height: 1.55;
   color: var(--ci-muted);
@@ -663,7 +679,7 @@
   color: var(--ci-muted);
   font-size: 12px;
   font-weight: 600;
-  border-radius: 9px;
+  border-radius: var(--ci-radius-lg);
 }
 
 .clipinsights__btnGhost:hover {
@@ -679,7 +695,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: var(--ci-radius-lg);
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -723,7 +739,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 7px;
+  border-radius: var(--ci-radius-md);
   background-color: var(--ci-accent-soft);
   color: var(--ci-accent);
   flex: 0 0 auto;
@@ -738,7 +754,7 @@
   flex: 1 1 auto;
   min-width: 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ci-ink);
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -762,7 +778,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--ci-radius-md);
   background: transparent;
   color: var(--ci-muted);
   cursor: pointer;
@@ -775,8 +791,8 @@
 }
 
 .clipinsights__iconBtn--danger:hover {
-  background-color: #fee2e2;
-  color: #dc2626;
+  background-color: color-mix(in srgb, var(--ci-danger) 10%, var(--ci-surface));
+  color: var(--ci-danger);
 }
 
 .clipinsights__iconBtn svg {
@@ -802,7 +818,7 @@
   flex: 1 1 auto;
   min-height: 0;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: var(--ci-radius-lg);
   background-color: var(--ci-canvas);
   border: 1px solid var(--ci-line);
   font-size: 13px;
@@ -867,7 +883,7 @@
   margin-bottom: 10px;
   background-color: var(--ci-canvas);
   border: 1px solid var(--ci-line);
-  border-radius: 8px;
+  border-radius: var(--ci-radius-lg);
   font-size: 11px;
   flex: 0 0 auto;
 }
@@ -897,12 +913,12 @@
 
 .clipinsights__contextText.loading,
 #clipinsights__contextTime.loading {
-  color: #9ca3af;
+  color: var(--ci-muted);
 }
 
 .clipinsights__contextText.error,
 #clipinsights__contextTime.error {
-  color: #d97706;
+  color: var(--ci-warning);
 }
 
 .clipinsights__contextIcon.loading {
@@ -925,25 +941,25 @@
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
-  background-color: #f0fdf4;
+  background-color: color-mix(in srgb, var(--ci-success) 10%, var(--ci-surface));
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  color: #16a34a;
+  color: var(--ci-success);
   position: relative;
   cursor: default;
 }
 
 .clipinsights__limitBadge.warning,
 #clipinsights__limitBadge.warning {
-  background-color: #fffbeb;
-  color: #d97706;
+  background-color: color-mix(in srgb, var(--ci-warning) 10%, var(--ci-surface));
+  color: var(--ci-warning);
 }
 
 .clipinsights__limitBadge.depleted,
 #clipinsights__limitBadge.depleted {
-  background-color: #fef2f2;
-  color: #dc2626;
+  background-color: color-mix(in srgb, var(--ci-danger) 8%, var(--ci-surface));
+  color: var(--ci-danger);
 }
 
 .clipinsights__limitTooltip,
@@ -953,10 +969,10 @@
   right: 0;
   background-color: var(--ci-ink);
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--ci-radius-sm);
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
@@ -979,10 +995,10 @@
   transform: translateX(-50%);
   background-color: var(--ci-ink);
   color: #fff;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--ci-radius-sm);
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
@@ -1001,9 +1017,9 @@
   margin-left: 6px;
   padding: 1px 4px;
   border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 3px;
+  border-radius: var(--ci-radius-sm);
   font-family: inherit;
-  font-size: 9px;
+  font-size: 11px;
   opacity: 0.9;
 }
 
@@ -1064,9 +1080,9 @@
 
 .clipinsights__message {
   padding: 9px 11px;
-  border-radius: 12px;
+  border-radius: var(--ci-radius-xl);
   max-width: 82%;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   word-wrap: break-word;
 }
@@ -1166,8 +1182,8 @@
 #clipinsights__chatInput {
   flex: 1 1 auto;
   padding: 9px 11px;
-  border: 1.5px solid var(--ci-line);
-  border-radius: 9px;
+  border: 1px solid var(--ci-input);
+  border-radius: var(--ci-radius-lg);
   font-size: 13px;
   line-height: 1.4;
   font-family: inherit;
@@ -1191,6 +1207,7 @@
 
 #clipinsights__chatInput:focus {
   border-color: var(--ci-accent);
+  box-shadow: var(--ci-focus-ring);
 }
 
 /* Round icon-only send button, pinned to the composer's bottom edge. */
@@ -1204,7 +1221,7 @@
   background-color: var(--ci-accent);
   color: #fff;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--ci-radius-lg);
   cursor: pointer;
   padding: 0;
 }
@@ -1245,21 +1262,21 @@
   pointer-events: auto;
   cursor: pointer;
   padding: 10px 14px;
-  border-radius: 9px;
-  font-size: 12.5px;
+  border-radius: var(--ci-radius-lg);
+  font-size: 13px;
   line-height: 1.4;
   color: #fff;
-  box-shadow: 0 6px 16px rgba(38, 40, 59, 0.22);
+  box-shadow: 0 6px 16px rgba(32, 35, 49, 0.22);
   animation: clipinsights-toast-in 0.18s ease-out;
   word-wrap: break-word;
 }
 
 .clipinsights__toast--success {
-  background-color: #16a34a;
+  background-color: var(--ci-success);
 }
 
 .clipinsights__toast--error {
-  background-color: #dc2626;
+  background-color: var(--ci-danger);
 }
 
 .clipinsights__toast--info {
@@ -1306,21 +1323,21 @@
 #clip-insights-notepad .clipinsights__md h5,
 #clip-insights-notepad .clipinsights__md h6 {
   margin: 10px 0 4px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ci-ink);
   line-height: 1.35;
 }
 
 #clip-insights-notepad .clipinsights__md h1,
 #clip-insights-notepad .clipinsights__md h2 {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 #clip-insights-notepad .clipinsights__md h3,
 #clip-insights-notepad .clipinsights__md h4,
 #clip-insights-notepad .clipinsights__md h5,
 #clip-insights-notepad .clipinsights__md h6 {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 #clip-insights-notepad .clipinsights__md > h1:first-child,
@@ -1331,7 +1348,7 @@
 }
 
 #clip-insights-notepad .clipinsights__md strong {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ci-ink);
 }
 
@@ -1374,11 +1391,11 @@
 
 #clip-insights-notepad .clipinsights__md code {
   font-family: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   background-color: var(--ci-accent-soft);
   color: var(--ci-accent-strong);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--ci-radius-sm);
 }
 
 /* Fenced code blocks: dark card, horizontal scroll instead of overflow. */
@@ -1386,7 +1403,7 @@
   margin: 6px 0 8px;
   padding: 9px 11px;
   background-color: var(--ci-ink);
-  border-radius: 8px;
+  border-radius: var(--ci-radius-lg);
   overflow-x: auto;
   max-width: 100%;
   scrollbar-width: thin;
@@ -1444,7 +1461,7 @@
 #clip-insights-notepad .clipinsights__md th {
   background-color: var(--ci-accent-soft);
   color: var(--ci-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 #clip-insights-notepad .clipinsights__md tbody tr:nth-child(even) {
@@ -1469,7 +1486,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: var(--ci-radius-xl);
   background-color: var(--ci-accent-soft);
   color: var(--ci-accent);
   margin-bottom: 3px;
@@ -1482,7 +1499,7 @@
 
 .clipinsights__insightsEmptyTitle {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ci-ink);
 }
 
@@ -1503,7 +1520,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ci-muted);
 }
 
@@ -1548,8 +1565,8 @@
   flex: 0 0 auto;
   background-color: var(--ci-canvas);
   border: 1px solid var(--ci-line);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: var(--ci-radius-lg);
+  padding: 9px 12px;
 }
 
 .clipinsights__profileCard {
@@ -1569,7 +1586,7 @@
   background-color: var(--ci-accent);
   color: #fff;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .clipinsights__profileMeta {
@@ -1578,7 +1595,7 @@
 
 .clipinsights__profileName {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ci-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -1586,7 +1603,7 @@
 }
 
 .clipinsights__profileEmail {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ci-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1601,8 +1618,8 @@
 }
 
 .clipinsights__settingsCardTitle {
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--ci-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1614,17 +1631,17 @@
   background-color: var(--ci-accent-soft);
   color: var(--ci-accent);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .clipinsights__settingsCardText {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ci-text);
   margin-bottom: 4px;
 }
 
 .clipinsights__settingsLink {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ci-accent);
   text-decoration: none;
@@ -1646,7 +1663,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ci-text);
   margin-bottom: 4px;
 }
@@ -1671,29 +1688,28 @@
 }
 
 .clipinsights__usageFill.full {
-  background-color: #dc2626;
+  background-color: var(--ci-danger);
 }
 
 .clipinsights__usageReset {
   margin-top: 3px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ci-muted);
 }
 
 .clipinsights__logoutBtn {
   flex: 0 0 auto;
-  margin-top: 2px;
   width: 100%;
   height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 1px solid #fecaca;
-  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ci-danger) 30%, var(--ci-surface));
+  border-radius: var(--ci-radius-lg);
   background-color: var(--ci-surface);
-  color: #dc2626;
-  font-size: 12.5px;
+  color: var(--ci-danger);
+  font-size: 13px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -1701,5 +1717,5 @@
 }
 
 .clipinsights__logoutBtn:hover {
-  background-color: #fee2e2;
+  background-color: color-mix(in srgb, var(--ci-danger) 10%, var(--ci-surface));
 }
