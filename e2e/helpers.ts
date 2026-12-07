@@ -1,30 +1,40 @@
-import type { Page } from '@playwright/test';
+import type { Page, Worker } from '@playwright/test';
 
 /** A stable, normal (not live) public video. */
 export const VIDEO_URL = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
 export const DAY_MS = 24 * 60 * 60 * 1000;
-export const STORES = ['textNotes', 'screenshots', 'summaries', 'keypoints'] as const;
+
+/** `ClipInsightsDB` stores (extension origin, 4.1.0+). */
+export const STORES = ['notes', 'screenshots', 'summaries', 'keypoints'] as const;
 export type Store = (typeof STORES)[number];
 
+/** `YouTubeNotesDatabase` stores (youtube.com origin, up to 4.0.x). */
+export const LEGACY_STORES = ['textNotes', 'screenshots', 'summaries', 'keypoints'] as const;
+export type LegacyStore = (typeof LEGACY_STORES)[number];
+
+/** `chrome.storage.local` keys. */
 export const LAST_PURGE_KEY = 'clipinsights_lastPurgeAt';
+export const markKey = (store: LegacyStore) => `clipinsights_migratedThrough_${store}`;
 
 /** Loose row shape: tests read and write records the way older versions did, too. */
 export type Row = Record<string, unknown>;
 
-type DbOp = { op: 'readAll'; store: Store } | { op: 'add'; store: Store; rows: Row[] };
+// --- ClipInsightsDB, through the service worker --------------------------------
+
+type ClipDbOp = { op: 'readAll'; store: Store } | { op: 'add'; store: Store; rows: Row[] };
 
 /**
- * IndexedDB access from the page's main world. The content script opens the
- * database in the youtube.com origin, so the page sees the same data.
+ * `ClipInsightsDB` access from the extension's service worker. Reading here,
+ * not in the frame, is the guard ADR 0002 asks for: if Chrome ever partitioned
+ * the storage frame under youtube.com, the panel's writes would not show up here.
  *
- * The body must stay self-contained: Playwright sends it to the page as source,
- * and YouTube's Trusted Types policy blocks eval/`new Function`, so it cannot
- * call helpers defined in this file.
+ * The body is sent as source, so it must be self-contained.
  */
-function runDbOp(page: Page, arg: DbOp): Promise<Row[]> {
-  return page.evaluate(async (a) => {
+function runClipDbOp(sw: Worker, arg: ClipDbOp): Promise<Row[]> {
+  return sw.evaluate(async (a) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open('YouTubeNotesDatabase', 1);
+      // No version: read the database as the extension created it.
+      const r = indexedDB.open('ClipInsightsDB');
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
     });
@@ -52,8 +62,98 @@ function runDbOp(page: Page, arg: DbOp): Promise<Row[]> {
   }, arg);
 }
 
-export const readAll = (page: Page, store: Store) => runDbOp(page, { op: 'readAll', store });
-export const addRows = async (page: Page, store: Store, rows: Row[]) => void (await runDbOp(page, { op: 'add', store, rows }));
+export const readAll = (sw: Worker, store: Store) => runClipDbOp(sw, { op: 'readAll', store });
+export const addRows = async (sw: Worker, store: Store, rows: Row[]) => void (await runClipDbOp(sw, { op: 'add', store, rows }));
+
+/** Sync fields the extension writes on every 4.1.0 record. */
+export function syncFields(contentId: string, createdAt: number, syncStatus = 'local'): Row {
+  return { platform: 'youtube', contentId, createdAt, updatedAt: createdAt, lastAccessedAt: createdAt, syncStatus, deleted: false };
+}
+
+export const storageGet = (sw: Worker, key: string) =>
+  sw.evaluate(async (k) => (await chrome.storage.local.get(k))[k] as unknown, key);
+export const storageSet = (sw: Worker, key: string, value: unknown) =>
+  sw.evaluate(async ([k, v]) => chrome.storage.local.set({ [k]: v }), [key, value] as const);
+export const storageRemove = (sw: Worker, key: string) => sw.evaluate(async (k) => chrome.storage.local.remove(k), key);
+
+// --- YouTubeNotesDatabase, from the page's main world -------------------------
+
+type LegacyDbOp = { op: 'readAll'; store: LegacyStore } | { op: 'add'; store: LegacyStore; rows: Row[] } | { op: 'exists' };
+
+/**
+ * `YouTubeNotesDatabase` access from the youtube.com page, where 4.0.x kept it.
+ * `add` creates the database the way 4.0.x did if it is missing. A row with
+ * `blob: 'jpeg'` gets a real 64x36 JPEG Blob, as 4.0.6 stored it.
+ *
+ * The body must stay self-contained: YouTube's Trusted Types policy blocks
+ * eval/`new Function`, so it cannot call helpers defined in this file.
+ */
+function runLegacyDbOp(page: Page, arg: LegacyDbOp): Promise<Row[] | boolean> {
+  return page.evaluate(async (a) => {
+    if (a.op === 'exists') return (await indexedDB.databases()).some((d) => d.name === 'YouTubeNotesDatabase');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open('YouTubeNotesDatabase', 1);
+      r.onupgradeneeded = () => {
+        for (const name of ['textNotes', 'screenshots', 'summaries', 'keypoints']) {
+          r.result.createObjectStore(name, { keyPath: 'id', autoIncrement: true }).createIndex('byVideoUrl', 'videoUrl', { unique: false });
+        }
+      };
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    try {
+      const rows: Record<string, unknown>[] = a.op === 'add' ? a.rows : [];
+      if (a.op === 'add') {
+        for (const row of rows) {
+          if (row.blob !== 'jpeg') continue;
+          const c = document.createElement('canvas');
+          c.width = 64;
+          c.height = 36;
+          c.getContext('2d')!.fillRect(0, 0, 64, 36);
+          row.blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/jpeg', 0.8));
+        }
+      }
+      const tx = db.transaction(a.store, a.op === 'readAll' ? 'readonly' : 'readwrite');
+      const store = tx.objectStore(a.store);
+      let result: Record<string, unknown>[] = [];
+      if (a.op === 'readAll') {
+        const q = store.getAll();
+        q.onsuccess = () => (result = q.result);
+      } else {
+        for (const row of rows) store.put(row);
+      }
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      return result.map((r) => (r.blob instanceof Blob ? { ...r, blob: { isBlob: true, type: r.blob.type } } : r));
+    } finally {
+      db.close();
+    }
+  }, arg);
+}
+
+export const readLegacy = async (page: Page, store: LegacyStore) => (await runLegacyDbOp(page, { op: 'readAll', store })) as Row[];
+export const addLegacyRows = async (page: Page, store: LegacyStore, rows: Row[]) =>
+  void (await runLegacyDbOp(page, { op: 'add', store, rows }));
+export const legacyDbExists = async (page: Page) => (await runLegacyDbOp(page, { op: 'exists' })) as boolean;
+
+/** A solid-colour JPEG data URL, the way 4.0.5 and earlier stored screenshots. */
+export const makeJpegDataUrl = (page: Page, width = 320, height = 180) =>
+  page.evaluate(
+    ([w, h]) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#c0392b';
+      g.fillRect(0, 0, w, h);
+      return c.toDataURL('image/jpeg', 0.8);
+    },
+    [width, height] as const,
+  );
+
+// --- Panel ---------------------------------------------------------------------
 
 /** Open the test video, wait for the panel, and make sure a decoded frame exists. */
 export async function openVideo(page: Page): Promise<void> {
@@ -96,6 +196,7 @@ export async function openVideo(page: Page): Promise<void> {
 }
 
 export const screenshots = (page: Page) => page.locator('.clipinsights__screenshot');
+export const notes = (page: Page) => page.locator('p.clipinsights__note');
 export const toasts = (page: Page) => page.locator('.clipinsights__toast');
 
 /** Click Snapshot after nudging playback, so each capture is a different frame. */
@@ -107,7 +208,20 @@ export async function captureScreenshot(page: Page): Promise<void> {
   await page.locator('#clipinsights__screenshotBtn').click();
 }
 
+/** Type a note in the composer and save it. */
+export async function addNote(page: Page, text: string): Promise<void> {
+  await page.locator('#clipinsights__noteInput').fill(text);
+  await page.locator('#clipinsights__addNoteBtn').click();
+}
+
 /** Delete the first screenshot in the timeline (its button only shows on hover). */
 export async function deleteFirstScreenshot(page: Page): Promise<void> {
   await page.locator('.clipinsights__screenshot-note .clipinsights__delete-btn').first().click({ force: true });
+}
+
+/** The content id the panel stores for the test video, read from its first note. */
+export async function contentIdOf(sw: Worker): Promise<string> {
+  const [row] = await readAll(sw, 'notes');
+  if (typeof row?.contentId !== 'string') throw new Error('No note stored yet');
+  return row.contentId;
 }
