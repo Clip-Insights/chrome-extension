@@ -11,15 +11,7 @@ vi.mock('@/core/auth/session', () => ({
 
 import { fetchMyPlan, fetchPlans } from '@/core/api/client';
 import { getValidAccessToken } from '@/core/auth/session';
-import {
-  decrementScreenshotCount,
-  getPlanInfo,
-  getScreenshotCount,
-  incrementScreenshotCount,
-  invalidatePlanInfo,
-  limitTone,
-  resetScreenshotCount,
-} from './limitService';
+import { getPlanInfo, invalidatePlanInfo, limitTone } from './limitService';
 
 function makePlan(overrides: Partial<PlanLimits> = {}): PlanLimits {
   return {
@@ -50,20 +42,7 @@ function makeMyPlan(): MyPlanResponse {
   };
 }
 
-// The plan service persists nothing itself, but screenshot counters use
-// localStorage, which the `node` test environment doesn't provide.
-function installLocalStorage(): void {
-  const store = new Map<string, string>();
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k: string, v: string) => void store.set(k, String(v)),
-    removeItem: (k: string) => void store.delete(k),
-    clear: () => store.clear(),
-  });
-}
-
 beforeEach(() => {
-  installLocalStorage();
   invalidatePlanInfo();
   vi.mocked(getValidAccessToken).mockReset();
   vi.mocked(fetchMyPlan).mockReset();
@@ -122,30 +101,6 @@ describe('getPlanInfo', () => {
     expect(info.isGuest).toBe(true);
     expect(info.limits.max_note_chars).toBe(500);
     expect(info.limits.daily_summaries).toBe(0);
-  });
-});
-
-describe('screenshot counters', () => {
-  it('increments, decrements and resets per content id', () => {
-    expect(getScreenshotCount('vid')).toBe(0);
-    expect(incrementScreenshotCount('vid')).toBe(1);
-    incrementScreenshotCount('vid');
-    expect(getScreenshotCount('vid')).toBe(2);
-    decrementScreenshotCount('vid');
-    expect(getScreenshotCount('vid')).toBe(1);
-    resetScreenshotCount('vid');
-    expect(getScreenshotCount('vid')).toBe(0);
-  });
-
-  it('does not go below zero on decrement', () => {
-    decrementScreenshotCount('vid');
-    expect(getScreenshotCount('vid')).toBe(0);
-  });
-
-  it('tracks counts independently per content id', () => {
-    incrementScreenshotCount('a');
-    expect(getScreenshotCount('a')).toBe(1);
-    expect(getScreenshotCount('b')).toBe(0);
   });
 });
 

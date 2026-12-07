@@ -38,9 +38,11 @@ YouTube is the implemented platform. Other learning sites require their own adap
 
 Timeline items are associated with the video URL. Timestamp controls seek to the corresponding moment through the adapter's video element. Screenshots are downscaled before storage, and failed saves show a notification without discarding a note draft.
 
-IndexedDB uses database `YouTubeNotesDatabase`, version `1`. Its stores are `textNotes`, `screenshots`, `summaries`, and `keypoints`, with auto-incrementing `id` keys and a `byVideoUrl` index. These names and shapes are a persistence contract and must remain stable.
+IndexedDB uses database `YouTubeNotesDatabase`, version `1`. Its stores are `textNotes`, `screenshots`, `summaries`, and `keypoints`, with auto-incrementing `id` keys and a `byVideoUrl` index. These names and shapes are a persistence contract and must remain stable; [ADR 0001](docs/adr/0001-indexeddb-schema-compatibility.md) defines exactly which changes the contract allows.
 
-Retention cleanup runs when the panel mounts and deletes records older than five days. Working notes should be exported or saved as a PDF for longer-term retention. Plan settings also constrain note length and the number of notes and screenshots per video.
+Screenshots are encoded with the asynchronous `canvas.toBlob` and stored as a JPEG `blob` with its `width` and `height`; the panel shows them through object URLs and lazy-loads them. Records saved before 4.0.6 hold a data URL in `url` instead, and every reader accepts both forms.
+
+Retention cleanup runs at most once a day, when the browser is idle, and deletes records older than five days. It walks each store's cursor in key order, which is creation order, and stops at the first record that is still fresh, so it never loads data that it keeps. Working notes should be exported or saved as a PDF for longer-term retention. Plan settings also constrain note length and the number of notes and screenshots per video.
 
 ## Transcript and AI requests
 

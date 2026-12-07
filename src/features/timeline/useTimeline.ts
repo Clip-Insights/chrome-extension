@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { captureFrame } from '@/core/screenshot/capture';
-import {
-  decrementScreenshotCount,
-  getPlanInfo,
-  getScreenshotCount,
-  incrementScreenshotCount,
-  resetScreenshotCount,
-} from '@/core/limits/limitService';
-import { purgeOldRecords } from '@/core/storage/retention';
+import { getPlanInfo } from '@/core/limits/limitService';
+import { countOfType } from '@/core/timeline';
+import { schedulePurge } from '@/core/storage/retention';
 import {
   deleteAllForContent,
   deleteNote,
@@ -51,9 +46,10 @@ export function useTimeline(): UseTimeline {
   useEffect(() => {
     void getTimeline(ctx.contentId).then(setItems);
     void getPlanInfo().then((info) => setMaxNoteChars(info.limits.max_note_chars));
-    // Retention cleanup, mirroring v3's per-mount purge (ARCHITECTURE.md#notes-screenshots-and-storage).
-    void purgeOldRecords();
   }, [ctx.contentId]);
+
+  // Retention cleanup: at most once a day, when idle (ARCHITECTURE.md#notes-screenshots-and-storage).
+  useEffect(() => schedulePurge(), []);
 
   const addNote = useCallback(
     async (text: string) => {
@@ -63,8 +59,7 @@ export function useTimeline(): UseTimeline {
         return;
       }
       const { limits } = await getPlanInfo();
-      const noteCount = items.filter((i) => i.type === 'note').length;
-      if (noteCount >= limits.max_notes_per_video) {
+      if (countOfType(items, 'note') >= limits.max_notes_per_video) {
         show(`Note limit (${limits.max_notes_per_video}) reached for this video on your plan.`, 'error');
         return;
       }
@@ -87,7 +82,7 @@ export function useTimeline(): UseTimeline {
 
   const addScreenshot = useCallback(async () => {
     const { limits } = await getPlanInfo();
-    if (getScreenshotCount(ctx.contentId) >= limits.max_screenshots_per_video) {
+    if (countOfType(items, 'screenshot') >= limits.max_screenshots_per_video) {
       show(`Screenshot limit (${limits.max_screenshots_per_video}) reached for this video on your plan.`, 'error');
       return;
     }
@@ -97,29 +92,24 @@ export function useTimeline(): UseTimeline {
       return;
     }
     try {
-      const { dataUrl, time } = captureFrame(video);
-      const shot = await saveScreenshot(dataUrl, time, ctx.contentId);
-      incrementScreenshotCount(ctx.contentId);
+      const { time, ...frame } = await captureFrame(video);
+      const shot = await saveScreenshot(frame, time, ctx.contentId);
       setItems((prev) => insertSorted(prev, { type: 'screenshot', data: shot }));
     } catch (error) {
       console.error('Failed to save screenshot', error);
       show(STORAGE_FULL_MESSAGE, 'error');
     }
-  }, [adapter, ctx.contentId, show]);
+  }, [adapter, ctx.contentId, items, show]);
 
   const removeNote = useCallback(async (id: number) => {
     await deleteNote(id);
     setItems((prev) => prev.filter((i) => !(i.type === 'note' && i.data.id === id)));
   }, []);
 
-  const removeScreenshot = useCallback(
-    async (id: number) => {
-      await deleteScreenshotById(id);
-      decrementScreenshotCount(ctx.contentId);
-      setItems((prev) => prev.filter((i) => !(i.type === 'screenshot' && i.data.id === id)));
-    },
-    [ctx.contentId],
-  );
+  const removeScreenshot = useCallback(async (id: number) => {
+    await deleteScreenshotById(id);
+    setItems((prev) => prev.filter((i) => !(i.type === 'screenshot' && i.data.id === id)));
+  }, []);
 
   const editNote = useCallback(async (id: number, text: string) => {
     await updateNote(id, { text });
@@ -130,7 +120,6 @@ export function useTimeline(): UseTimeline {
 
   const clearAll = useCallback(async () => {
     await deleteAllForContent(ctx.contentId);
-    resetScreenshotCount(ctx.contentId);
     setItems([]);
   }, [ctx.contentId]);
 

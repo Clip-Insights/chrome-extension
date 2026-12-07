@@ -1,6 +1,21 @@
+import { useEffect, useState } from 'react';
 import type { ScreenshotRecord } from '@/core/types';
 import { formatHMS } from '@/core/time';
 import { CloseIcon } from '@/ui/icons';
+
+/** Image source for a screenshot: an object URL for Blob records (revoked on
+ * unmount), or the legacy data URL for records saved by older versions. */
+function useScreenshotSrc(screenshot: ScreenshotRecord): string | undefined {
+  const { blob, url } = screenshot;
+  const [objectUrl, setObjectUrl] = useState<string>();
+  useEffect(() => {
+    if (!blob) return;
+    const next = URL.createObjectURL(blob);
+    setObjectUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [blob]);
+  return blob ? objectUrl : url;
+}
 
 interface ScreenshotItemProps {
   screenshot: ScreenshotRecord;
@@ -11,6 +26,7 @@ interface ScreenshotItemProps {
 }
 
 export function ScreenshotItem({ screenshot, onDelete, onSeek, onImageLoad }: ScreenshotItemProps) {
+  const src = useScreenshotSrc(screenshot);
   return (
     <div className="clipinsights__screenshot-note">
       <div className="clipinsights__note-actions">
@@ -24,7 +40,13 @@ export function ScreenshotItem({ screenshot, onDelete, onSeek, onImageLoad }: Sc
       </div>
       <img
         className="clipinsights__screenshot"
-        src={screenshot.url}
+        src={src}
+        // Known dimensions reserve the image's height before it decodes, so
+        // off-screen images can lazy-load and the list doesn't jump.
+        width={screenshot.width}
+        height={screenshot.height}
+        loading="lazy"
+        decoding="async"
         alt="Captured frame"
         onLoad={onImageLoad}
       />

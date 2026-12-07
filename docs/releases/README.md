@@ -4,6 +4,7 @@ Release descriptions are maintained here alongside the extension source. The pac
 
 | Version | Release text |
 | --- | --- |
+| 4.0.6 | [Faster panel and lighter screenshot storage](./v4.0.6.md) |
 | 4.0.5 | [Study workspace, account links, and branding](./v4.0.5.md) |
 | 4.0.4 | [Settings, profile, and usage](./v4.0.4.md) |
 | 4.0.1 | [Google sign-in configuration](./v4.0.1.md) |
