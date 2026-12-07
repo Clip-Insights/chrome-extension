@@ -5,6 +5,7 @@ Short records of decisions that are easy to misread from the code alone. Each on
 | # | Title | Status |
 |---|---|---|
 | [0001](0001-indexeddb-schema-compatibility.md) | IndexedDB schema compatibility: what is frozen and what may change | Accepted |
+| [0002](0002-extension-origin-storage-frame.md) | Sync storage lives in the extension origin, reached through a storage frame | Accepted |
 
 ## Adding an ADR
 
