@@ -73,29 +73,6 @@ export function invalidatePlanInfo(): void {
   cached = null;
 }
 
-// --- Per-content screenshot cap (client-side feature; value comes from the plan) ---
-
-const screenshotKey = (contentId: string) => `${contentId}_screenshotCount`;
-
-export function getScreenshotCount(contentId: string): number {
-  return parseInt(localStorage.getItem(screenshotKey(contentId)) ?? '0', 10) || 0;
-}
-
-export function incrementScreenshotCount(contentId: string): number {
-  const next = getScreenshotCount(contentId) + 1;
-  localStorage.setItem(screenshotKey(contentId), String(next));
-  return next;
-}
-
-export function decrementScreenshotCount(contentId: string): void {
-  const current = getScreenshotCount(contentId);
-  if (current > 0) localStorage.setItem(screenshotKey(contentId), String(current - 1));
-}
-
-export function resetScreenshotCount(contentId: string): void {
-  localStorage.removeItem(screenshotKey(contentId));
-}
-
 export type LimitTone = 'normal' | 'warning' | 'depleted';
 
 /** Badge colour tone given remaining count (warning threshold defaults to 2). */

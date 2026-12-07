@@ -10,7 +10,7 @@ This file is **standards and guidelines only**. For *what the extension is and h
 
 - **Vite + React 18 + TypeScript**, Manifest V3, built with **CRXJS**.
 - **UI is mounted in a Shadow DOM**; styles are scoped in `src/ui/styles.css` (one design system, CSS custom properties, fixed-height panel via `--ci-panel-height`).
-- **Persistence:** IndexedDB (`src/core/storage`) + `localStorage` for quotas. The DB name/version/stores/indices are **frozen** for data continuity — do not change them.
+- **Persistence:** IndexedDB (`src/core/storage`) + `localStorage` for small flags (last retention run). Per-video note/screenshot limits are counted from the stored items, not a separate counter. The DB name/version/stores/indices are **frozen** for data continuity — do not change them. Adding optional record fields is allowed under the conditions in [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md), which is the authority on what "frozen" covers.
 - **Tests:** **Vitest** (`node` environment) for pure logic.
 
 ## Commands
@@ -57,7 +57,7 @@ Load the unpacked build from `dist/` at `chrome://extensions`. **After every reb
 
 ### Critical anti-patterns (do not do these)
 
-- Changing the IndexedDB name/version/store shapes (breaks existing users' data).
+- Changing the IndexedDB name, version, stores, keys or indexes, or renaming/removing/retyping an existing record field (breaks existing users' data). Optional new fields with fallbacks are fine — see [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md).
 - Putting platform-specific logic outside a `PlatformAdapter`.
 - Importing across feature internals.
 - Swallowing errors (no toast / no log) — especially around storage and streaming.
@@ -71,6 +71,6 @@ Load the unpacked build from `dist/` at `chrome://extensions`. **After every reb
 **When you add or change functionality you must (a) run the existing tests and keep them green, and (b) add tests covering the new/changed behaviour.** A change is not done until its tests exist and pass.
 
 - Tests are `*.test.ts` next to the code they cover; the env is `node`, so test **pure logic** (parsing, slicing, limits/quota, time, transcript cache).
-- For browser-only APIs (e.g. `localStorage`), stub them in the test rather than adding a DOM environment (see `src/core/limits/limitService.test.ts`).
+- For browser-only APIs (e.g. `localStorage`), stub them in the test (`vi.stubGlobal`) or pull the logic into a pure function, rather than adding a DOM environment.
 - Cover edge cases: empty/nullish input, boundary values (limits at 0 and max), and the rolling-window reset.
 - DOM/canvas/IndexedDB-heavy code (PDF generation, screenshot capture, React components) isn't unit-tested in the `node` env — verify those by **building and rendering** (ARCHITECTURE.md), not by adding heavy test infra unless asked.

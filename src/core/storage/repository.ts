@@ -47,8 +47,25 @@ export function updateNote(id: number, patch: Partial<NoteRecord>): Promise<void
 
 // --- Screenshots ---------------------------------------------------------
 
-export function saveScreenshot(dataUrl: string, videoTimestamp: number, contentId: string): Promise<ScreenshotRecord> {
-  const entry: ScreenshotRecord = { url: dataUrl, videoTimestamp: Number(videoTimestamp), videoUrl: contentId, createdAt: Date.now() };
+export interface ScreenshotInput {
+  blob: Blob;
+  width: number;
+  height: number;
+}
+
+export function saveScreenshot(
+  { blob, width, height }: ScreenshotInput,
+  videoTimestamp: number,
+  contentId: string,
+): Promise<ScreenshotRecord> {
+  const entry: ScreenshotRecord = {
+    blob,
+    width,
+    height,
+    videoTimestamp: Number(videoTimestamp),
+    videoUrl: contentId,
+    createdAt: Date.now(),
+  };
   return withStore(STORE.screenshots, 'readwrite', async (tx) => {
     const id = await promisifyRequest(tx.objectStore(STORE.screenshots).add(entry) as IDBRequest<number>);
     return { ...entry, id };

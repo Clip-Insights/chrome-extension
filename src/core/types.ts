@@ -14,8 +14,17 @@ export interface NoteRecord {
 
 export interface ScreenshotRecord {
   id?: number;
-  /** JPEG data URL of the captured frame. */
-  url: string;
+  /** Added in 4.0.6. JPEG of the captured frame. Stored as a Blob so reads return
+   * a cheap on-disk handle instead of a large base64 string. Optional per
+   * docs/adr/0001-indexeddb-schema-compatibility.md. */
+  blob?: Blob;
+  /** Legacy (pre-4.0.6) JPEG data URL. Only present on records saved by older
+   * versions; read with `blob` taking precedence. */
+  url?: string;
+  /** Added in 4.0.6. Pixel size of the stored frame, so the panel can reserve
+   * layout space before the image decodes. Absent on legacy records. */
+  width?: number;
+  height?: number;
   videoTimestamp: number;
   videoUrl: string;
   createdAt: number;

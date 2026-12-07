@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { LOGO_SVG, WEB_STORE_URL } from '@/assets/logo';
-import type { TimelineItem } from '@/core/types';
+import type { ScreenshotRecord, TimelineItem } from '@/core/types';
 import { formatHMS } from '@/core/time';
 import { markdownToPlainText } from '@/core/markdown';
 import { segmentRuns, splitParagraphs, tokenizeWords, type TextRun } from './richText';
@@ -143,9 +143,11 @@ interface LoadedImage {
 
 /** Load an image and return its JPEG data plus natural dimensions (for aspect-correct placement). */
 function loadImage(url: string): Promise<LoadedImage> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'Anonymous';
+    // Without this a broken image left the export hanging forever.
+    img.onerror = () => reject(new Error('Screenshot could not be loaded'));
     img.onload = () => {
       const canvas = document.createElement('canvas');
       canvas.width = img.width;
@@ -155,6 +157,20 @@ function loadImage(url: string): Promise<LoadedImage> {
     };
     img.src = url;
   });
+}
+
+/** Load a screenshot record (Blob, or legacy data URL) for embedding. */
+async function loadScreenshot(shot: ScreenshotRecord): Promise<LoadedImage> {
+  if (!shot.blob) {
+    if (!shot.url) throw new Error('Screenshot has no image data');
+    return loadImage(shot.url);
+  }
+  const objectUrl = URL.createObjectURL(shot.blob);
+  try {
+    return await loadImage(objectUrl);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 /** Strip leading `(n)` and trailing `- YouTube` from a tab title. */
@@ -396,7 +412,7 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
         }
         y += 6;
       } else {
-        const img = await loadImage(item.data.url);
+        const img = await loadScreenshot(item.data);
         const imgH = Math.min(contentW * (img.height / img.width), 150);
         const imgW = imgH * (img.width / img.height);
         ensureSpace(imgH + 11);
