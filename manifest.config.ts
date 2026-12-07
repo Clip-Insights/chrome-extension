@@ -1,5 +1,6 @@
 import { defineManifest } from '@crxjs/vite-plugin';
 import pkg from './package.json';
+import { STORAGE_FRAME_PATH } from './src/core/storage/protocol';
 
 /**
  * Host match patterns for every supported learning platform.
@@ -36,15 +37,27 @@ export default defineManifest({
     default_title: 'Clip Insights',
   },
   host_permissions: PLATFORM_MATCHES,
-  permissions: ['identity'],
+  // `storage`: migration progress, the retention gate and the storage-frame
+  // session nonce (chrome.storage.local / .session). No install warning.
+  permissions: ['identity', 'storage'],
   background: {
     // Must not be named index.ts — CRXJS confuses it with content/index.ts and
     // points service-worker-loader at the content bundle (window is not defined).
     service_worker: 'src/background/sw.ts',
     type: 'module',
   },
-  // Inter, shared with the website and web app; read by src/ui/fonts.ts.
-  web_accessible_resources: [{ resources: ['fonts/*.woff2'], matches: PLATFORM_MATCHES }],
+  web_accessible_resources: [
+    // Inter, shared with the website and web app; read by src/ui/fonts.ts.
+    { resources: ['fonts/*.woff2'], matches: PLATFORM_MATCHES },
+    // The hidden storage frame the panel embeds to reach ClipInsightsDB
+    // (docs/adr/0002-extension-origin-storage-frame.md). `use_dynamic_url` gives it
+    // a per-session URL, so the host page cannot frame it by the static extension ID.
+    {
+      resources: [STORAGE_FRAME_PATH],
+      matches: PLATFORM_MATCHES,
+      use_dynamic_url: true,
+    },
+  ],
   content_scripts: [
     {
       matches: PLATFORM_MATCHES,

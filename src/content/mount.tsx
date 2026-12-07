@@ -1,5 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { isolateKeyboard } from '@/core/keyboard/isolateKeyboard';
+import { prepareStorage } from '@/core/storage/repository';
 import type { PlatformAdapter, VideoContext } from '@/core/platform/types';
 import { App } from '@/ui/App';
 import { registerPanelFonts } from '@/ui/fonts';
@@ -41,6 +42,8 @@ export function mountPanel(target: Element, adapter: PlatformAdapter, ctx: Video
   // Keep the host platform's global keyboard shortcuts from firing while the
   // user types in the panel (see isolateKeyboard).
   releaseKeyboard = isolateKeyboard(shadow);
+
+  void prepareStorage(adapter.id);
 
   root = createRoot(container);
   // Keying by contentId resets all feature state when the content changes.

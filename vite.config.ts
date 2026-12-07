@@ -61,6 +61,11 @@ export default defineConfig({
     // so code-splitting it adds round-trips without saving anything, and CRXJS
     // ships it as a single bundle. Raise the cosmetic warning threshold to match.
     chunkSizeWarningLimit: 1500,
+    // CRXJS builds HTML pages named in manifest keys like `action.default_popup`,
+    // but not web-accessible ones, so the storage frame is an explicit input.
+    rollupOptions: {
+      input: { storageFrame: 'src/storage-frame/index.html' },
+    },
   },
   // CRXJS uses a websocket for HMR; pin host/port so it works inside an extension page.
   server: {

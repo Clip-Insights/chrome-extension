@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { captureFrame } from '@/core/screenshot/capture';
 import { getPlanInfo } from '@/core/limits/limitService';
 import { countOfType } from '@/core/timeline';
-import { schedulePurge } from '@/core/storage/retention';
 import {
   deleteAllForContent,
   deleteNote,
@@ -10,6 +9,7 @@ import {
   getTimeline,
   saveNote,
   saveScreenshot,
+  schedulePurge,
   updateNote,
 } from '@/core/storage/repository';
 import type { TimelineItem } from '@/core/types';
@@ -18,6 +18,8 @@ import { usePlatform } from '@/ui/PlatformContext';
 
 const STORAGE_FULL_MESSAGE =
   "Couldn't save — your browser storage may be full. Clear old notes/screenshots and try again.";
+const LOAD_FAILED_MESSAGE = "Couldn't load your notes for this video. Reload the page to try again.";
+const CHANGE_FAILED_MESSAGE = "Couldn't save that change. Reload the page to try again.";
 
 function insertSorted(items: TimelineItem[], item: TimelineItem): TimelineItem[] {
   return [...items, item].sort((a, b) => a.data.videoTimestamp - b.data.videoTimestamp);
@@ -44,9 +46,12 @@ export function useTimeline(): UseTimeline {
   const [maxNoteChars, setMaxNoteChars] = useState(0);
 
   useEffect(() => {
-    void getTimeline(ctx.contentId).then(setItems);
+    getTimeline(ctx.contentId).then(setItems, (error: unknown) => {
+      console.error('Failed to load the timeline', error);
+      show(LOAD_FAILED_MESSAGE, 'error');
+    });
     void getPlanInfo().then((info) => setMaxNoteChars(info.limits.max_note_chars));
-  }, [ctx.contentId]);
+  }, [ctx.contentId, show]);
 
   // Retention cleanup: at most once a day, when idle (ARCHITECTURE.md#notes-screenshots-and-storage).
   useEffect(() => schedulePurge(), []);
@@ -101,27 +106,50 @@ export function useTimeline(): UseTimeline {
     }
   }, [adapter, ctx.contentId, items, show]);
 
-  const removeNote = useCallback(async (id: number) => {
-    await deleteNote(id);
-    setItems((prev) => prev.filter((i) => !(i.type === 'note' && i.data.id === id)));
-  }, []);
+  /** Run a storage change; on failure keep the list as it is and tell the user. */
+  const change = useCallback(
+    async (label: string, write: () => Promise<void>, apply: () => void) => {
+      try {
+        await write();
+        apply();
+      } catch (error) {
+        console.error(`Failed to ${label}`, error);
+        show(CHANGE_FAILED_MESSAGE, 'error');
+      }
+    },
+    [show],
+  );
 
-  const removeScreenshot = useCallback(async (id: number) => {
-    await deleteScreenshotById(id);
-    setItems((prev) => prev.filter((i) => !(i.type === 'screenshot' && i.data.id === id)));
-  }, []);
+  const removeNote = useCallback(
+    (id: number) =>
+      change('delete note', () => deleteNote(id), () =>
+        setItems((prev) => prev.filter((i) => !(i.type === 'note' && i.data.id === id))),
+      ),
+    [change],
+  );
 
-  const editNote = useCallback(async (id: number, text: string) => {
-    await updateNote(id, { text });
-    setItems((prev) =>
-      prev.map((i) => (i.type === 'note' && i.data.id === id ? { type: 'note', data: { ...i.data, text } } : i)),
-    );
-  }, []);
+  const removeScreenshot = useCallback(
+    (id: number) =>
+      change('delete screenshot', () => deleteScreenshotById(id), () =>
+        setItems((prev) => prev.filter((i) => !(i.type === 'screenshot' && i.data.id === id))),
+      ),
+    [change],
+  );
 
-  const clearAll = useCallback(async () => {
-    await deleteAllForContent(ctx.contentId);
-    setItems([]);
-  }, [ctx.contentId]);
+  const editNote = useCallback(
+    (id: number, text: string) =>
+      change('edit note', () => updateNote(id, { text }), () =>
+        setItems((prev) =>
+          prev.map((i) => (i.type === 'note' && i.data.id === id ? { type: 'note', data: { ...i.data, text } } : i)),
+        ),
+      ),
+    [change],
+  );
+
+  const clearAll = useCallback(
+    () => change('clear notes', () => deleteAllForContent(ctx.contentId), () => setItems([])),
+    [change, ctx.contentId],
+  );
 
   const seekTo = useCallback(
     (seconds: number) => {

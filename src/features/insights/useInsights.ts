@@ -71,7 +71,8 @@ export function useInsights(): UseInsights {
   }, [ctx.contentId]);
 
   useEffect(() => {
-    void loadFromDb();
+    // A storage failure is already reported by the timeline; just log it here.
+    loadFromDb().catch((error: unknown) => console.error('Failed to load saved insights', error));
   }, [loadFromDb]);
 
   /** The network generation flow (no cache checks — callers decide). */
