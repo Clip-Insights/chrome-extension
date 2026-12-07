@@ -1,6 +1,7 @@
 import type { KeypointsRecord, NoteRecord, ScreenshotRecord, SummaryRecord, TimelineItem } from '@/core/types';
 import { CLIP_STORE } from './clipDb';
 import { callStorage } from './frameClient';
+import { migrateLegacyData, type MigrationCounts } from './legacy/migration';
 import type { ScreenshotInput } from './localStore';
 import type { ContentRef } from './recordRules';
 
@@ -14,11 +15,22 @@ export type { ScreenshotInput } from './localStore';
  */
 
 let platformId: string | null = null;
+let migration: Promise<MigrationCounts> = Promise.resolve({ copied: 0, skipped: 0, unusable: 0 });
 
-/** Called when the panel mounts: sets the platform that new records belong to. */
-export function prepareStorage(platform: string): Promise<void> {
+/**
+ * Called when the panel mounts: sets the platform that new records belong to
+ * and copies anything left in the old youtube.com database. Returns the
+ * migration, which rejects if it could not finish (old data then stays put).
+ */
+export function prepareStorage(platform: string): Promise<MigrationCounts> {
   platformId = platform;
-  return Promise.resolve();
+  migration = migrateLegacyData(platform);
+  return migration;
+}
+
+/** The migration started by the latest `prepareStorage`, for the panel to report. */
+export function storageMigration(): Promise<MigrationCounts> {
+  return migration;
 }
 
 function ref(contentId: string): ContentRef {
@@ -26,8 +38,13 @@ function ref(contentId: string): ContentRef {
   return { platform: platformId, contentId };
 }
 
-/** Placeholder for the migration added next; keeps call sites stable. */
-async function afterMigration(): Promise<void> {}
+/**
+ * Reads and writes wait for the migration so the panel shows migrated items.
+ * A failed migration is reported by the panel and does not block storage.
+ */
+async function afterMigration(): Promise<void> {
+  await migration.catch(() => undefined);
+}
 
 // --- Notes ---------------------------------------------------------------
 

@@ -43,7 +43,9 @@ export function mountPanel(target: Element, adapter: PlatformAdapter, ctx: Video
   // user types in the panel (see isolateKeyboard).
   releaseKeyboard = isolateKeyboard(shadow);
 
-  void prepareStorage(adapter.id);
+  // Opens the storage frame and copies anything older versions left in the
+  // youtube.com database; the panel reports a failure (useStorageNotice).
+  void prepareStorage(adapter.id).catch(() => undefined);
 
   root = createRoot(container);
   // Keying by contentId resets all feature state when the content changes.

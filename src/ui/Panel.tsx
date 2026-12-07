@@ -16,6 +16,7 @@ import { Header } from '@/ui/components/Header';
 import { MainView } from '@/ui/components/MainView';
 import { Toaster } from '@/ui/toast/Toaster';
 import { useToast } from '@/ui/toast/ToastContext';
+import { useStorageNotice } from '@/ui/useStorageNotice';
 
 type View = 'main' | 'summary' | 'keypoints' | 'chat' | 'login' | 'signup' | 'settings';
 
@@ -28,6 +29,7 @@ const AI_FEATURE_LABEL: Partial<Record<View, string>> = {
 /** Top-level panel: owns feature hooks, view routing and keyboard shortcuts. */
 export function Panel() {
   const { show } = useToast();
+  useStorageNotice();
   const auth = useAuth();
   const timeline = useTimeline();
   const insights = useInsights();
