@@ -56,6 +56,7 @@ Load the production build by pointing **Load unpacked** at `dist/`. After every 
 - **Watch it run:** set `HEADED=1` (PowerShell: `$env:HEADED=1; npm run test:e2e`).
 - **Run one test:** `npx playwright test -g "screenshot limit"` (after `npm run build`).
 - **Plan limits:** with no backend configured, the extension uses its offline guest plan (10 screenshots per video); the limit test reads the cap from the toast, so it works with any plan.
+- **Where tests read data:** the panel's data is in `ClipInsightsDB` in the extension origin, so tests read and seed it through the service worker (the `serviceWorker` fixture and `evaluate`). The old `YouTubeNotesDatabase` is seeded from the page's main world to test migration.
 
 Two Chrome details the fixture (`e2e/fixtures.ts`) handles: Playwright launches Chrome with `--disable-extensions` by default, and branded Chrome ignores `--load-extension`. The fixture removes the first flag and loads the extension with the DevTools command `Extensions.loadUnpacked` instead.
 
@@ -66,8 +67,10 @@ These tests depend on YouTube's live page, so a YouTube layout change, consent s
 ```
 src/
   content/      content-script entry + Shadow-DOM mount
-  core/         platform-agnostic services: platform abstraction, storage (IndexedDB),
-                api, auth, transcript, screenshot, pdf, limits, time, format
+  core/         platform-agnostic services: platform abstraction, storage (IndexedDB,
+                storage-frame protocol, migration), api, auth, transcript, screenshot,
+                pdf, limits, time, format
+  storage-frame/ hidden extension page that owns ClipInsightsDB for the panel
   platforms/    platform adapters (youtube/) + registry wiring
   features/     vertical UI slices: timeline, insights, chat, auth, export, transcript
   ui/           App/Panel composition, shared components, icons, scoped styles
