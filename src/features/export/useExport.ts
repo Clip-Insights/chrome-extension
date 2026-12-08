@@ -3,7 +3,7 @@ import { uploadPdf as apiUploadPdf } from '@/core/api/client';
 import { getValidAccessToken } from '@/core/auth/session';
 import { parseKeypoints } from '@/core/format';
 import { generatePdf, type PdfInput } from '@/core/pdf/generatePdf';
-import { getKeypoints, getSummary, getTimeline } from '@/core/storage/repository';
+import { getKeypoints, getSummary, getTimeline, refreshFromServer } from '@/core/storage/repository';
 import { useToast } from '@/ui/toast/ToastContext';
 import { usePlatform } from '@/ui/PlatformContext';
 
@@ -18,6 +18,8 @@ export function useExport(): UseExport {
   const { show } = useToast();
 
   const buildInput = useCallback(async (): Promise<PdfInput> => {
+    // Download screenshot images this device does not hold yet (synced from elsewhere).
+    await refreshFromServer(ctx.contentId);
     const [timeline, summary, keypoints] = await Promise.all([
       getTimeline(ctx.contentId),
       getSummary(ctx.contentId),

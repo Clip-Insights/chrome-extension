@@ -41,7 +41,8 @@ export default defineManifest({
   // session nonce (chrome.storage.local / .session). No install warning.
   // `unlimitedStorage`: stops Chrome evicting ClipInsightsDB under disk
   // pressure, so unsynced notes and screenshots are not lost. No install warning.
-  permissions: ['identity', 'storage', 'unlimitedStorage'],
+  // `alarms`: wake the service worker every few minutes to sync. No install warning.
+  permissions: ['identity', 'storage', 'unlimitedStorage', 'alarms'],
   background: {
     // Must not be named index.ts — CRXJS confuses it with content/index.ts and
     // points service-worker-loader at the content bundle (window is not defined).

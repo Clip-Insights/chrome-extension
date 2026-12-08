@@ -4,6 +4,7 @@ import { callStorage } from './frameClient';
 import { migrateLegacyData, type MigrationCounts } from './legacy/migration';
 import type { ScreenshotInput } from './localStore';
 import type { ContentRef } from './recordRules';
+import { openContent } from '@/core/sync/messages';
 
 export type { ScreenshotInput } from './localStore';
 
@@ -119,6 +120,44 @@ export async function getTimeline(contentId: string): Promise<TimelineItem[]> {
 export async function deleteAllForContent(contentId: string): Promise<void> {
   await afterMigration();
   return callStorage('deleteAllForContent', ref(contentId));
+}
+
+// --- Sync ------------------------------------------------------------------
+
+type ChangeListener = (contentId: string) => void;
+const changeListeners = new Set<ChangeListener>();
+const refreshing = new Map<string, Promise<boolean>>();
+
+/** Be told when a server refresh changed a content item's records. Returns the unsubscribe. */
+export function onRemoteChange(listener: ChangeListener): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
+/**
+ * Ask the service worker to bring a content item up to date: record the visit,
+ * merge the server's copy (paid plans) and download missing screenshot images.
+ * Listeners hear about it when something changed. Never rejects.
+ */
+export function refreshFromServer(contentId: string): Promise<boolean> {
+  const running = refreshing.get(contentId);
+  if (running) return running;
+  const run = (async () => {
+    await afterMigration();
+    const { platform } = ref(contentId);
+    const { changed } = await openContent(platform, contentId);
+    if (changed) changeListeners.forEach((listener) => listener(contentId));
+    return changed;
+  })()
+    .catch((error: unknown) => {
+      console.error('Clip Insights: could not refresh from the server', error);
+      return false;
+    })
+    .finally(() => refreshing.delete(contentId));
+  refreshing.set(contentId, run);
+  return run;
 }
 
 // --- Retention -------------------------------------------------------------
