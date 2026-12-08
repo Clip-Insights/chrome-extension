@@ -6,6 +6,17 @@ import { test as base, chromium, type BrowserContext, type Page, type Worker } f
 
 const EXTENSION_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 
+/**
+ * Chrome flags for every test profile. A sync run against a backend on this
+ * machine (E2E_SYNC_API) needs Local Network Access checks off: they block a
+ * public page (youtube.com, where the panel runs) from calling 127.0.0.1.
+ */
+export function chromeArgs(): string[] {
+  const args = ['--enable-unsafe-extension-debugging', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
+  if (process.env.E2E_SYNC_API) args.push('--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights');
+  return args;
+}
+
 interface Fixtures {
   context: BrowserContext;
   extensionId: string;
@@ -36,7 +47,7 @@ export const test = base.extend<Fixtures>({
       ignoreDefaultArgs: ['--disable-extensions'],
       acceptDownloads: true,
       viewport: { width: 1400, height: 1000 },
-      args: ['--enable-unsafe-extension-debugging', '--mute-audio', '--autoplay-policy=no-user-gesture-required'],
+      args: chromeArgs(),
     });
     await use(context);
     // Self-launched contexts aren't covered by Playwright's automatic failure
