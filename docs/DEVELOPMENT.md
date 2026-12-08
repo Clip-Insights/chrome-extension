@@ -43,9 +43,23 @@ Then load the extension once (HMR updates it live afterward):
 npm run build      # tsc --noEmit && vite build  -> dist/
 npm run typecheck  # types only
 npm run test       # vitest (pure core logic)
+npm run test:e2e   # build, then Playwright against real YouTube (see below)
 ```
 
 Load the production build by pointing **Load unpacked** at `dist/`. After every rebuild, click **Reload** on the extension in `chrome://extensions` — Chrome otherwise serves a stale build (the usual cause of "old icons/styles still showing").
+
+## End-to-end tests
+
+`npm run test:e2e` builds `dist/`, loads it into your installed Google Chrome and drives the panel on a real YouTube video. Tests live in `e2e/`; each one starts from a fresh, throwaway Chrome profile.
+
+- **Needs:** Google Chrome installed and network access to YouTube. Playwright's bundled browsers are not used, so `npx playwright install` is not required.
+- **Watch it run:** set `HEADED=1` (PowerShell: `$env:HEADED=1; npm run test:e2e`).
+- **Run one test:** `npx playwright test -g "screenshot limit"` (after `npm run build`).
+- **Plan limits:** with no backend configured, the extension uses its offline guest plan (10 screenshots per video); the limit test reads the cap from the toast, so it works with any plan.
+
+Two Chrome details the fixture (`e2e/fixtures.ts`) handles: Playwright launches Chrome with `--disable-extensions` by default, and branded Chrome ignores `--load-extension`. The fixture removes the first flag and loads the extension with the DevTools command `Extensions.loadUnpacked` instead.
+
+These tests depend on YouTube's live page, so a YouTube layout change, consent screen or slow network can fail them without an extension bug. Check the failing test's `failure.png` in `test-results/` before changing extension code.
 
 ## Project layout
 

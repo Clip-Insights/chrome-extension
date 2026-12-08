@@ -21,6 +21,7 @@ npm run build       # tsc --noEmit && vite build  (must pass before done)
 npm run typecheck   # tsc --noEmit
 npm run test        # vitest run
 npm run test:watch  # vitest watch
+npm run test:e2e    # build + Playwright on real YouTube (needs Chrome + network)
 ```
 
 Load the unpacked build from `dist/` at `chrome://extensions`. **After every rebuild, click Reload on the extension** — Chrome serves a stale build otherwise (this is the usual cause of "old icons/styles still showing").
@@ -73,4 +74,4 @@ Load the unpacked build from `dist/` at `chrome://extensions`. **After every reb
 - Tests are `*.test.ts` next to the code they cover; the env is `node`, so test **pure logic** (parsing, slicing, limits/quota, time, transcript cache).
 - For browser-only APIs (e.g. `localStorage`), stub them in the test (`vi.stubGlobal`) or pull the logic into a pure function, rather than adding a DOM environment.
 - Cover edge cases: empty/nullish input, boundary values (limits at 0 and max), and the rolling-window reset.
-- DOM/canvas/IndexedDB-heavy code (PDF generation, screenshot capture, React components) isn't unit-tested in the `node` env — verify those by **building and rendering** (ARCHITECTURE.md), not by adding heavy test infra unless asked.
+- DOM/canvas/IndexedDB-heavy code (PDF generation, screenshot capture, React components) isn't unit-tested in the `node` env — verify it with the **Playwright e2e suite** in `e2e/` (`npm run test:e2e`, see [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md#end-to-end-tests)) and by rendering. When you change storage, capture, the timeline or export, run it and extend it.

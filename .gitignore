@@ -7,3 +7,6 @@ dist
 *.log
 .vite
 .cursor
+# Playwright
+test-results
+playwright-report
