@@ -39,7 +39,9 @@ export default defineManifest({
   host_permissions: PLATFORM_MATCHES,
   // `storage`: migration progress, the retention gate and the storage-frame
   // session nonce (chrome.storage.local / .session). No install warning.
-  permissions: ['identity', 'storage'],
+  // `unlimitedStorage`: stops Chrome evicting ClipInsightsDB under disk
+  // pressure, so unsynced notes and screenshots are not lost. No install warning.
+  permissions: ['identity', 'storage', 'unlimitedStorage'],
   background: {
     // Must not be named index.ts — CRXJS confuses it with content/index.ts and
     // points service-worker-loader at the content bundle (window is not defined).

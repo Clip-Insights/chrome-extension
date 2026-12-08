@@ -8,6 +8,7 @@ Clip Insights adds a video study workspace to YouTube watch pages. It combines t
 | --- | --- |
 | `identity` | Run the interactive Google sign-in flow when the user chooses Google login. |
 | `storage` | Keep small extension state: migration progress, the time of the last cleanup, and a per-session key that lets the panel reach its storage. |
+| `unlimitedStorage` | Stop Chrome from deleting saved notes and screenshots when the computer is low on disk space. |
 | `https://www.youtube.com/*` | Locate the video, identify the page, read captions and playback time, capture a frame on request, and mount the study panel. |
 
 The manifest's content script and host-permission patterns are restricted to YouTube. YouTube-specific behavior is implemented by the platform adapter.
