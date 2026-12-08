@@ -43,6 +43,8 @@ export default defineManifest({
     service_worker: 'src/background/sw.ts',
     type: 'module',
   },
+  // Inter, shared with the website and web app; read by src/ui/fonts.ts.
+  web_accessible_resources: [{ resources: ['fonts/*.woff2'], matches: PLATFORM_MATCHES }],
   content_scripts: [
     {
       matches: PLATFORM_MATCHES,

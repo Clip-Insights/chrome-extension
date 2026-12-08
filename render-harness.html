@@ -9,11 +9,15 @@
          #clip-insights-notepad scoped rules do all the work. -->
     <link rel="stylesheet" href="./src/ui/styles.css" />
     <style>
+      /* The extension registers Inter under this name at runtime (src/ui/fonts.ts). */
+      @font-face { font-family: 'Clip Insights Inter'; src: url('./public/fonts/inter-regular.woff2') format('woff2'); font-weight: 400; }
+      @font-face { font-family: 'Clip Insights Inter'; src: url('./public/fonts/inter-semibold.woff2') format('woff2'); font-weight: 600; }
+      @font-face { font-family: 'Clip Insights Inter'; src: url('./public/fonts/inter-bold.woff2') format('woff2'); font-weight: 700; }
       body {
         margin: 0;
         padding: 24px;
         background: #0f1020;
-        font-family: 'Roboto', system-ui, sans-serif;
+        font-family: system-ui, sans-serif;
         display: flex;
         flex-wrap: wrap;
         gap: 28px;
@@ -66,7 +70,7 @@
 
       function header(loggedIn = false) {
         const icon = loggedIn ? ic('i-settings',14) : ic('i-login',14);
-        const label = loggedIn ? 'Settings' : 'Login';
+        const label = loggedIn ? 'Settings' : 'Sign in';
         return `<div id="clipinsights__top-container">
           <a id="clipinsights__logo" aria-label="Clip Insights web app"><div id="clipinsights__mainHeading"><span aria-hidden="true">${LOGO}</span></div></a>
           <button id="clipinsights__loginBtn" class="clipinsights__button">${icon}<span>${label}</span></button>
@@ -236,24 +240,24 @@ Also: any tables?</div>
                 <p class="clipinsights__usageReset">Resets in about 2 hours</p>
               </div>
             </div>
-            <button class="clipinsights__logoutBtn">${ic('i-logout',14)}Log out</button>
+            <button class="clipinsights__logoutBtn">${ic('i-logout',14)}Sign out</button>
           </div>
         </div></div>`,
 
         Login: `<div id="clipinsights__body">${header()}<div id="clipinsights__loginContainer">
-          <h4 class="clipinsights__h4">Log in</h4>
-          <input class="clipinsights__loginInputs" id="clipinsights__emailInput" placeholder="Email"/>
+          <h4 class="clipinsights__h4">Sign in</h4>
+          <input class="clipinsights__loginInputs" id="clipinsights__emailInput" placeholder="Email address"/>
           <div class="clipinsights__passwordField">
             <input class="clipinsights__loginInputs" placeholder="Password" type="password" value="hunter2secret"/>
             <button type="button" class="clipinsights__passwordToggle">${ic('i-eye',15)}</button>
           </div>
-          <button class="clipinsights__button clipinsights__btnPrimary clipinsights__btnBlock" id="clipinsights__submitLogin">Log in</button>
+          <button class="clipinsights__button clipinsights__btnPrimary clipinsights__btnBlock" id="clipinsights__submitLogin">Sign in</button>
           <div class="clipinsights__loginDivider"><span>or</span></div>
           <button class="clipinsights__button clipinsights__googleBtn" id="clipinsights__googleLoginBtn">
             <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-            <span>Sign in with Google</span>
+            <span>Continue with Google</span>
           </button>
-          <p id="clipinsights__registrationLink">Don't have an account?<a>Register!</a></p>
+          <p id="clipinsights__registrationLink">New to Clip Insights?<a>Create an account</a></p>
           <button class="clipinsights__button clipinsights__btnGhost">Back</button>
         </div></div>`,
 
@@ -261,8 +265,8 @@ Also: any tables?</div>
           <h4 class="clipinsights__h4">Create a free account</h4>
           <p class="clipinsights__signupText">AI summaries are included free with a Clip Insights account — along with AI chat, key points and cloud PDF storage. Notes, screenshots and downloads stay free without one.</p>
           <div class="clipinsights__signupActions">
-            <a class="clipinsights__button clipinsights__btnPrimary clipinsights__btnBlock">Sign up free</a>
-            <button class="clipinsights__button clipinsights__btnSecondary clipinsights__btnBlock">I already have an account</button>
+            <a class="clipinsights__button clipinsights__btnPrimary clipinsights__btnBlock">Create account</a>
+            <button class="clipinsights__button clipinsights__btnSecondary clipinsights__btnBlock">Sign in</button>
             <button class="clipinsights__button clipinsights__btnGhost">Not now</button>
           </div>
         </div></div>`,

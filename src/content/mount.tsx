@@ -2,6 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { isolateKeyboard } from '@/core/keyboard/isolateKeyboard';
 import type { PlatformAdapter, VideoContext } from '@/core/platform/types';
 import { App } from '@/ui/App';
+import { registerPanelFonts } from '@/ui/fonts';
 import styles from '@/ui/styles.css?inline';
 
 /**
@@ -17,6 +18,7 @@ let releaseKeyboard: (() => void) | null = null;
 
 export function mountPanel(target: Element, adapter: PlatformAdapter, ctx: VideoContext): void {
   unmountPanel();
+  void registerPanelFonts();
 
   host = document.createElement('div');
   host.id = HOST_ID;

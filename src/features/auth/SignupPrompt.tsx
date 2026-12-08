@@ -30,13 +30,13 @@ export function SignupPrompt({ feature, onLogin, onBack }: SignupPromptProps) {
           target="_blank"
           rel="noreferrer"
         >
-          Sign up free
+          Create account
         </a>
         <button
           className="clipinsights__button clipinsights__btnSecondary clipinsights__btnBlock"
           onClick={onLogin}
         >
-          I already have an account
+          Sign in
         </button>
         <button className="clipinsights__button clipinsights__btnGhost" onClick={onBack}>
           Not now
