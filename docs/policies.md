@@ -11,8 +11,9 @@ Clip Insights adds a video study workspace to YouTube watch pages. It combines t
 | `unlimitedStorage` | Stop Chrome from deleting saved notes and screenshots when the computer is low on disk space. |
 | `alarms` | Wake the background service worker every few minutes to sync notes and screenshots for accounts on a paid plan. |
 | `https://www.youtube.com/*` | Locate the video, identify the page, read captions and playback time, capture a frame on request, and mount the study panel. |
+| `https://*.s3.eu-central-003.backblazeb2.com/*` | Upload and download synced screenshots to and from the private storage bucket, through short-lived signed links issued by the backend. Used only for accounts on a paid plan. No content script runs there. |
 
-The manifest's content script and host-permission patterns are restricted to YouTube. YouTube-specific behavior is implemented by the platform adapter.
+The manifest's content script patterns are restricted to YouTube; the only other host permission is the screenshot storage bucket above. YouTube-specific behavior is implemented by the platform adapter.
 
 ## Runtime structure
 

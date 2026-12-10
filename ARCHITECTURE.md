@@ -114,7 +114,7 @@ Accounts on a plan with `cloud_sync` (Pro, Premium) keep their notes, screenshot
 
 **Triggers and failures.** The worker runs on a five-minute `chrome.alarms` alarm, at browser start, two seconds after a local write, at sign-in and sign-out, and when a panel opens. Runs never overlap. Network and server errors back off from 30 seconds to an hour; a `429 rate_limited` waits until `resets_at`; a `401` that a token refresh cannot fix sets the mode to `signed_out`.
 
-The private bucket must allow CORS from `chrome-extension://` origins for `GET` and `PUT` with the `Content-Type` header, because the worker uploads and downloads images directly.
+The worker uploads and downloads images directly to the private bucket. Backblaze B2 cannot answer CORS for `chrome-extension://` origins (it returns `Access-Control-Allow-Origin: null`), so the bucket endpoint `https://*.s3.eu-central-003.backblazeb2.com/*` is a host permission in `manifest.config.ts`, which exempts the worker's requests from CORS. If the bucket's region changes, change that pattern too.
 
 ## Transcript and AI requests
 
