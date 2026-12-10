@@ -4,6 +4,7 @@ Release descriptions are maintained here alongside the extension source. The pac
 
 | Version | Release text |
 | --- | --- |
+| 4.2.0 | [Notes sync for paid plans](./v4.2.0.md) |
 | 4.1.0 | [Private note storage, ready for sync](./v4.1.0.md) |
 | 4.0.6 | [Faster panel and lighter screenshot storage](./v4.0.6.md) |
 | 4.0.5 | [Study workspace, account links, and branding](./v4.0.5.md) |

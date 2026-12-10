@@ -9,7 +9,8 @@
  */
 
 export const CLIP_DB_NAME = 'ClipInsightsDB';
-export const CLIP_DB_VERSION = 1;
+/** v1: the four record stores (4.1.0). v2: `contentAccess` (sync release). */
+export const CLIP_DB_VERSION = 2;
 
 export const CLIP_STORE = {
   notes: 'notes',
@@ -19,6 +20,15 @@ export const CLIP_STORE = {
 } as const;
 
 export type ClipStoreName = (typeof CLIP_STORE)[keyof typeof CLIP_STORE];
+
+/**
+ * One row per content item: when the panel last opened it and whether its
+ * synced records were evicted from this cache. Keyed by `[platform, contentId]`.
+ * Not a record store: retention and sync never treat it as user data.
+ */
+export const CONTENT_ACCESS_STORE = 'contentAccess';
+
+export type StoreName = ClipStoreName | typeof CONTENT_ACCESS_STORE;
 
 export const ALL_CLIP_STORES: readonly ClipStoreName[] = [
   CLIP_STORE.notes,
@@ -43,9 +53,15 @@ export const CLIP_INDEX = {
   byLastAccessedAt: 'byLastAccessedAt',
   /** `legacyKey` (unique, sparse): idempotent migration from the old database. */
   byLegacyKey: 'byLegacyKey',
+  /** `lastOpenedAt` on `contentAccess`: cache eviction by content. */
+  byLastOpenedAt: 'byLastOpenedAt',
 } as const;
 
 function createStores(db: IDBDatabase): void {
+  if (!db.objectStoreNames.contains(CONTENT_ACCESS_STORE)) {
+    const access = db.createObjectStore(CONTENT_ACCESS_STORE, { keyPath: ['platform', 'contentId'] });
+    access.createIndex(CLIP_INDEX.byLastOpenedAt, 'lastOpenedAt', { unique: false });
+  }
   for (const name of ALL_CLIP_STORES) {
     if (db.objectStoreNames.contains(name)) continue;
     const isInsight = INSIGHT_STORES.includes(name);
@@ -104,7 +120,7 @@ export function promisifyRequest<T>(request: IDBRequest<T>): Promise<T> {
  * transaction has committed, so a caller never reports a write that was rolled back.
  */
 export async function withClipStore<T>(
-  stores: ClipStoreName | readonly ClipStoreName[],
+  stores: StoreName | readonly StoreName[],
   mode: IDBTransactionMode,
   fn: (tx: IDBTransaction) => T | Promise<T>,
 ): Promise<T> {

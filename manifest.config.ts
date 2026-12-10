@@ -18,6 +18,16 @@ const PLATFORM_MATCHES = [
   // 'https://learn.deeplearning.ai/*',
 ];
 
+/**
+ * The private bucket's endpoint (Backblaze B2, the backend's STORAGE_REGION).
+ * The service worker PUTs and GETs synced screenshots there through presigned
+ * URLs. B2 cannot answer CORS for chrome-extension:// origins (it returns
+ * `Access-Control-Allow-Origin: null`), so the host must be a host permission,
+ * which exempts the worker's requests from CORS. `*.` also covers the
+ * virtual-hosted form `<bucket>.s3...`. Change it if the bucket's region moves.
+ */
+const SYNC_STORAGE_MATCHES = ['https://*.s3.eu-central-003.backblazeb2.com/*'];
+
 export default defineManifest({
   manifest_version: 3,
   name: 'Clip Insights',
@@ -36,12 +46,15 @@ export default defineManifest({
     },
     default_title: 'Clip Insights',
   },
-  host_permissions: PLATFORM_MATCHES,
+  // The storage host adds an install/update warning ("Read and change your data
+  // on s3.eu-central-003.backblazeb2.com"); content scripts stay YouTube-only.
+  host_permissions: [...PLATFORM_MATCHES, ...SYNC_STORAGE_MATCHES],
   // `storage`: migration progress, the retention gate and the storage-frame
   // session nonce (chrome.storage.local / .session). No install warning.
   // `unlimitedStorage`: stops Chrome evicting ClipInsightsDB under disk
   // pressure, so unsynced notes and screenshots are not lost. No install warning.
-  permissions: ['identity', 'storage', 'unlimitedStorage'],
+  // `alarms`: wake the service worker every few minutes to sync. No install warning.
+  permissions: ['identity', 'storage', 'unlimitedStorage', 'alarms'],
   background: {
     // Must not be named index.ts — CRXJS confuses it with content/index.ts and
     // points service-worker-loader at the content bundle (window is not defined).

@@ -1,28 +1,16 @@
-import { login as apiLogin, googleLogin as apiGoogleLogin, refreshAccessToken, registerTokenRefresher } from '@/core/api/client';
+import { login as apiLogin, googleLogin as apiGoogleLogin, registerTokenRefresher } from '@/core/api/client';
 import { getGoogleIdToken } from '@/core/auth/googleLogin';
 import { GOOGLE_EXTENSION_CLIENT_ID } from '@/core/api/env';
+import { notifyAuthChanged } from '@/core/sync/messages';
 import { clearTokens, getToken, storeToken } from './tokenStore';
+import { tryRefresh } from './tokens';
 
-export type AuthStatus = 'logged-in' | 'logged-out';
+export type { AuthStatus } from './tokens';
+export { checkAuthStatus, getValidAccessToken, isTokenExpired } from './tokens';
 
 export interface LoginResult {
   ok: boolean;
   message: string;
-}
-
-// Treat tokens as expired slightly early so a token that would lapse mid-flight
-// is refreshed before the request, not after a 401. Matters with 5-min tokens.
-const EXPIRY_BUFFER_MS = 30_000;
-
-/** Decode a JWT's `exp` claim and report whether it has (nearly) passed. */
-export function isTokenExpired(token: string | null): boolean {
-  if (!token) return true;
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    return Date.now() >= payload.exp * 1000 - EXPIRY_BUFFER_MS;
-  } catch {
-    return true;
-  }
 }
 
 export async function login(email: string, password: string): Promise<LoginResult> {
@@ -31,6 +19,7 @@ export async function login(email: string, password: string): Promise<LoginResul
     if (!ok) return { ok: false, message: data.msg ?? 'Sign-in failed. Check your email and password.' };
     await storeToken('access', data.token.access);
     await storeToken('refresh', data.token.refresh);
+    notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch {
     return { ok: false, message: 'An error occurred while logging in. Please try again.' };
@@ -50,6 +39,7 @@ export async function googleLogin(): Promise<LoginResult> {
     }
     await storeToken('access', data.token.access);
     await storeToken('refresh', data.token.refresh);
+    notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch (err) {
     const msg = err instanceof Error ? err.message.trim() : '';
@@ -57,39 +47,9 @@ export async function googleLogin(): Promise<LoginResult> {
   }
 }
 
-async function tryRefresh(): Promise<boolean> {
-  const refresh = await getToken('refresh');
-  if (!refresh) return false;
-  const access = await refreshAccessToken(refresh);
-  if (!access) return false;
-  await storeToken('access', access);
-  return true;
-}
-
-/** Current auth status, refreshing the access token when possible. */
-export async function checkAuthStatus(): Promise<AuthStatus> {
-  const access = await getToken('access');
-  const refresh = await getToken('refresh');
-  if (!access || !refresh) return 'logged-out';
-
-  if (isTokenExpired(refresh)) {
-    logout();
-    return 'logged-out';
-  }
-  if (isTokenExpired(access)) {
-    return (await tryRefresh()) ? 'logged-in' : 'logged-out';
-  }
-  return 'logged-in';
-}
-
-/** Returns a valid access token (refreshing if needed), or null. */
-export async function getValidAccessToken(): Promise<string | null> {
-  if ((await checkAuthStatus()) !== 'logged-in') return null;
-  return getToken('access');
-}
-
-export function logout(): void {
-  clearTokens();
+export async function logout(): Promise<void> {
+  await clearTokens();
+  notifyAuthChanged();
 }
 
 // Let the API client recover from a 401 mid-session (token revoked or expired

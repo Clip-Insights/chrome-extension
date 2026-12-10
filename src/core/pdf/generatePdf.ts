@@ -412,6 +412,9 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
         }
         y += 6;
       } else {
+        // An image that is neither stored nor downloadable (offline, synced from
+        // another device) is left out rather than failing the whole PDF.
+        if (!item.data.blob && !item.data.url) continue;
         const img = await loadScreenshot(item.data);
         const imgH = Math.min(contentW * (img.height / img.width), 150);
         const imgW = imgH * (img.width / img.height);

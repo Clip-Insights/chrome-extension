@@ -13,6 +13,7 @@ import {
 } from '@/core/storage/localStore';
 import type { OpArgs, OpResult, StorageOp } from '@/core/storage/protocol';
 import { purgeIfDue } from '@/core/storage/retention';
+import { kickSync } from '@/core/sync/messages';
 
 type Handlers = { [K in StorageOp]: (args: OpArgs<K>) => Promise<OpResult<K>> };
 
@@ -32,6 +33,21 @@ export const handlers: Handlers = {
   purgeIfDue: () => purgeIfDue(),
 };
 
-export function runRequest<K extends StorageOp>(op: K, args: OpArgs<K>): Promise<OpResult<K>> {
-  return (handlers[op] as (args: OpArgs<K>) => Promise<OpResult<K>>)(args);
+/** Operations that change records: the worker may have something to upload afterwards. */
+const WRITE_OPS: ReadonlySet<StorageOp> = new Set<StorageOp>([
+  'saveNote',
+  'updateNote',
+  'deleteNote',
+  'saveScreenshot',
+  'deleteScreenshot',
+  'deleteAllForContent',
+  'saveInsight',
+  'deleteInsights',
+  'importRecords',
+]);
+
+export async function runRequest<K extends StorageOp>(op: K, args: OpArgs<K>): Promise<OpResult<K>> {
+  const result = await (handlers[op] as (args: OpArgs<K>) => Promise<OpResult<K>>)(args);
+  if (WRITE_OPS.has(op)) kickSync();
+  return result;
 }

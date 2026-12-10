@@ -7,6 +7,8 @@ import {
   deleteNote,
   deleteScreenshotById,
   getTimeline,
+  onRemoteChange,
+  refreshFromServer,
   saveNote,
   saveScreenshot,
   schedulePurge,
@@ -46,11 +48,25 @@ export function useTimeline(): UseTimeline {
   const [maxNoteChars, setMaxNoteChars] = useState(0);
 
   useEffect(() => {
-    getTimeline(ctx.contentId).then(setItems, (error: unknown) => {
-      console.error('Failed to load the timeline', error);
-      show(LOAD_FAILED_MESSAGE, 'error');
+    let current = true;
+    const load = () =>
+      getTimeline(ctx.contentId).then(
+        (loaded) => current && setItems(loaded),
+        (error: unknown) => {
+          console.error('Failed to load the timeline', error);
+          show(LOAD_FAILED_MESSAGE, 'error');
+        },
+      );
+    // Local first, then whatever the server adds (paid plans) or images it restores.
+    void load().then(() => refreshFromServer(ctx.contentId));
+    const unsubscribe = onRemoteChange((contentId) => {
+      if (contentId === ctx.contentId) void load();
     });
     void getPlanInfo().then((info) => setMaxNoteChars(info.limits.max_note_chars));
+    return () => {
+      current = false;
+      unsubscribe();
+    };
   }, [ctx.contentId, show]);
 
   // Retention cleanup: at most once a day, when idle (ARCHITECTURE.md#notes-screenshots-and-storage).

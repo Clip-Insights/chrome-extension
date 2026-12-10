@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@/core/types';
-import { contentKey, deleteAction, isLive, newSyncFields, sortTimeline, statusAfterLocalChange } from './recordRules';
+import { contentKey, deleteAction, isLive, newSyncFields, sortTimeline, statusAfterLocalChange, statusForNew } from './recordRules';
 
 const ref = { platform: 'youtube', contentId: 'vid' };
 
@@ -19,6 +19,27 @@ describe('newSyncFields', () => {
 
   it('accepts another status for the sync release', () => {
     expect(newSyncFields(ref, 1, 'pending').syncStatus).toBe('pending');
+  });
+});
+
+describe('statusForNew', () => {
+  it('queues new records only while sync is on', () => {
+    expect(statusForNew('enabled')).toBe('pending');
+    expect(statusForNew('read_only')).toBe('local');
+    expect(statusForNew('unavailable')).toBe('local');
+    expect(statusForNew('signed_out')).toBe('local');
+  });
+});
+
+describe('local changes with a sync mode', () => {
+  it('queues an edited local record once sync is on', () => {
+    expect(statusAfterLocalChange('local', 'enabled')).toBe('pending');
+    expect(statusAfterLocalChange('local', 'read_only')).toBe('local');
+  });
+
+  it('re-sends a synced record whatever the mode', () => {
+    expect(statusAfterLocalChange('synced', 'signed_out')).toBe('pending');
+    expect(statusAfterLocalChange('synced', 'read_only')).toBe('pending');
   });
 });
 

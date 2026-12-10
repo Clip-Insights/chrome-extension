@@ -1,3 +1,4 @@
+import type { SyncMode } from '@/core/sync/state';
 import type { SyncFields, SyncStatus, TimelineItem } from '@/core/types';
 
 /** Identifies one piece of content on one platform. */
@@ -6,10 +7,12 @@ export interface ContentRef {
   contentId: string;
 }
 
-/**
- * Sync fields for a record created now. 4.1.0 ships with sync off, so every
- * write is `local`; the sync release passes `pending` for paid users.
- */
+/** Status of a record the user creates now: it is uploaded only while sync is on. */
+export function statusForNew(mode: SyncMode): SyncStatus {
+  return mode === 'enabled' ? 'pending' : 'local';
+}
+
+/** Sync fields for a record created now. */
 export function newSyncFields(ref: ContentRef, now: number, syncStatus: SyncStatus = 'local'): SyncFields {
   return {
     platform: ref.platform,
@@ -23,12 +26,13 @@ export function newSyncFields(ref: ContentRef, now: number, syncStatus: SyncStat
 }
 
 /**
- * Status after the user edits or deletes a record. A `local` record stays
- * local (nothing to tell the server); anything the server knows about, or is
- * about to, must be (re)sent.
+ * Status after the user edits or deletes a record. A `local` record becomes
+ * `pending` only while sync is on; anything the server knows about, or is
+ * about to, must be (re)sent whatever the mode (the worker sends it when it can).
  */
-export function statusAfterLocalChange(current: SyncStatus): SyncStatus {
-  return current === 'local' ? 'local' : 'pending';
+export function statusAfterLocalChange(current: SyncStatus, mode: SyncMode = 'signed_out'): SyncStatus {
+  if (current === 'local') return statusForNew(mode);
+  return 'pending';
 }
 
 /**

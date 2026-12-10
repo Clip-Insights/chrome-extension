@@ -10,7 +10,7 @@ This file is **standards and guidelines only**. For *what the extension is and h
 
 - **Vite + React 18 + TypeScript**, Manifest V3, built with **CRXJS**.
 - **UI is mounted in a Shadow DOM**; styles are scoped in `src/ui/styles.css` (one design system, CSS custom properties, fixed-height panel via `--ci-panel-height`).
-- **Persistence:** IndexedDB `ClipInsightsDB` in the extension origin (`src/core/storage`), reached from the panel only through the hidden storage frame ([ADR 0002](./docs/adr/0002-extension-origin-storage-frame.md)); `chrome.storage.local` for small flags (last retention run, migration high-water marks). Per-video note/screenshot limits are counted from the stored items, not a separate counter. The old youtube.com database `YouTubeNotesDatabase` is **frozen** and only read and emptied by the migration — see [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md) for what "frozen" covers. `ClipInsightsDB` may change only through a version bump with additive upgrade steps.
+- **Persistence:** IndexedDB `ClipInsightsDB` in the extension origin (`src/core/storage`), reached from the panel only through the hidden storage frame ([ADR 0002](./docs/adr/0002-extension-origin-storage-frame.md)); `chrome.storage.local` for small flags (last retention run, migration high-water marks, sync state) and the encrypted JWTs, so the service worker can sync without a YouTube tab. Server sync for paid plans runs only in the service worker (`src/background/sync`); its conflict rules are pure functions in `rules.ts`. Per-video note/screenshot limits are counted from the stored items, not a separate counter. The old youtube.com database `YouTubeNotesDatabase` is **frozen** and only read and emptied by the migration — see [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md) for what "frozen" covers. `ClipInsightsDB` may change only through a version bump with additive upgrade steps.
 - **Tests:** **Vitest** (`node` environment) for pure logic.
 
 ## Commands
@@ -61,6 +61,8 @@ Load the unpacked build from `dist/` at `chrome://extensions`. **After every reb
 - Changing `YouTubeNotesDatabase`'s name, version, stores, keys or indexes, or renaming/removing/retyping one of its record fields (breaks users who have not migrated yet) — see [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md). Changing `ClipInsightsDB` without a version bump, or in a way that is not additive.
 - Opening IndexedDB from the content script for panel data, or adding a storage-frame operation without validating its arguments in `core/storage/protocol.ts`. The frame must keep refusing ports that fail the nonce handshake.
 - Deleting a record whose `syncStatus` is not `local` in retention or cleanup code (it may be a paid user's unsynced work).
+- Evicting or overwriting a `pending` or `error` record (unsent user work), or settling an outbox result without checking that the record's `updatedAt` is still the one sent. Adding sync paths for Free or guest users: sync is for plans with `cloud_sync` only.
+- Storing tokens in page-readable storage (`localStorage` on youtube.com). Use `core/auth/tokenStore.ts`.
 - Putting platform-specific logic outside a `PlatformAdapter`.
 - Importing across feature internals.
 - Swallowing errors (no toast / no log) — especially around storage and streaming.

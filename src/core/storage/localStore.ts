@@ -8,6 +8,7 @@ import {
   promisifyRequest,
   withClipStore,
 } from './clipDb';
+import { currentSyncMode } from '@/core/sync/state';
 import {
   type ContentRef,
   contentKey,
@@ -16,6 +17,7 @@ import {
   newSyncFields,
   sortTimeline,
   statusAfterLocalChange,
+  statusForNew,
 } from './recordRules';
 
 /**
@@ -44,7 +46,7 @@ function deleteRecord(store: IDBObjectStore, record: NoteRecord | ScreenshotReco
     store.delete(record.id);
     return;
   }
-  const tombstone = { ...record, deleted: true, updatedAt: now, syncStatus: statusAfterLocalChange(record.syncStatus) };
+  const tombstone = { ...record, deleted: true, updatedAt: now, syncStatus: 'pending' as const, syncError: undefined };
   // A deleted screenshot's image is never needed again.
   if ('blob' in tombstone) delete tombstone.blob;
   store.put(tombstone);
@@ -71,9 +73,10 @@ async function deleteByContent(names: readonly ClipStoreName[], ref: ContentRef)
 
 // --- Notes ---------------------------------------------------------------
 
-export function saveNote(ref: ContentRef, text: string, videoTimestamp: number): Promise<NoteRecord> {
+export async function saveNote(ref: ContentRef, text: string, videoTimestamp: number): Promise<NoteRecord> {
+  const mode = await currentSyncMode();
   const entry: NoteRecord = {
-    ...newSyncFields(ref, Date.now()),
+    ...newSyncFields(ref, Date.now(), statusForNew(mode)),
     clientId: crypto.randomUUID(),
     text,
     videoTimestamp: Number(videoTimestamp),
@@ -84,12 +87,13 @@ export function saveNote(ref: ContentRef, text: string, videoTimestamp: number):
   });
 }
 
-export function updateNoteText(id: number, text: string): Promise<void> {
+export async function updateNoteText(id: number, text: string): Promise<void> {
+  const mode = await currentSyncMode();
   return withClipStore(CLIP_STORE.notes, 'readwrite', async (tx) => {
     const store = tx.objectStore(CLIP_STORE.notes);
     const existing = await promisifyRequest(store.get(id) as IDBRequest<NoteRecord | undefined>);
     if (!existing || !isLive(existing)) throw new Error(`Note ${id} not found`);
-    store.put({ ...existing, text, updatedAt: Date.now(), syncStatus: statusAfterLocalChange(existing.syncStatus) });
+    store.put({ ...existing, text, updatedAt: Date.now(), syncStatus: statusAfterLocalChange(existing.syncStatus, mode), syncError: undefined });
   });
 }
 
@@ -103,9 +107,10 @@ export interface ScreenshotInput {
   height: number;
 }
 
-export function saveScreenshot(ref: ContentRef, shot: ScreenshotInput, videoTimestamp: number): Promise<ScreenshotRecord> {
+export async function saveScreenshot(ref: ContentRef, shot: ScreenshotInput, videoTimestamp: number): Promise<ScreenshotRecord> {
+  const mode = await currentSyncMode();
   const entry: ScreenshotRecord = {
-    ...newSyncFields(ref, Date.now()),
+    ...newSyncFields(ref, Date.now(), statusForNew(mode)),
     clientId: crypto.randomUUID(),
     blob: shot.blob,
     width: shot.width,
@@ -143,14 +148,15 @@ export const deleteAllForContent = (ref: ContentRef): Promise<void> => deleteByC
 // --- Summary / Key points ------------------------------------------------
 
 /** Store the summary or key points for a content item, replacing any earlier one. */
-export function saveInsight(name: InsightStore, ref: ContentRef, text: string): Promise<void> {
+export async function saveInsight(name: InsightStore, ref: ContentRef, text: string): Promise<void> {
+  const mode = await currentSyncMode();
   return withClipStore(name, 'readwrite', async (tx) => {
     const store = tx.objectStore(name);
     const existing = await promisifyRequest(
       store.index(CLIP_INDEX.byContent).get(contentKey(ref)) as IDBRequest<InsightRecord | undefined>,
     );
     const now = Date.now();
-    const syncStatus = existing ? statusAfterLocalChange(existing.syncStatus) : 'local';
+    const syncStatus = existing ? statusAfterLocalChange(existing.syncStatus, mode) : statusForNew(mode);
     const record: InsightRecord = { ...newSyncFields(ref, now, syncStatus), text };
     store.put(existing?.id === undefined ? record : { ...record, id: existing.id });
   });
@@ -177,12 +183,15 @@ export const deleteInsights = (ref: ContentRef): Promise<void> => deleteByConten
  * Resolves only after the transaction committed, so the caller may then delete
  * the originals.
  */
-export function importRecords(name: ClipStoreName, records: readonly ImportRecord[]): Promise<ImportResult> {
+export async function importRecords(name: ClipStoreName, records: readonly ImportRecord[]): Promise<ImportResult> {
+  // Copied records sync like new ones: a paid user's old notes go up too.
+  const syncStatus = statusForNew(await currentSyncMode());
   return withClipStore(name, 'readwrite', async (tx) => {
     const store = tx.objectStore(name);
     const result: ImportResult = { added: 0, skipped: 0 };
     const isInsight = INSIGHT_STORES.includes(name);
-    for (const record of records) {
+    for (const original of records) {
+      const record = { ...original, syncStatus };
       if (isInsight) {
         const existing = await promisifyRequest(
           store.index(CLIP_INDEX.byContent).get(contentKey(record)) as IDBRequest<InsightRecord | undefined>,
