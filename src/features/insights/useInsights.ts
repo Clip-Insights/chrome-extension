@@ -3,7 +3,7 @@ import { ApiAuthError, ApiLimitError, fetchSummary } from '@/core/api/client';
 import { getValidAccessToken } from '@/core/auth/session';
 import { parseKeypoints } from '@/core/format';
 import { getPlanInfo, invalidatePlanInfo } from '@/core/limits/limitService';
-import { deleteInsights, getKeypoints, getSummary, saveKeypoints, saveSummary } from '@/core/storage/repository';
+import { deleteInsights, getKeypoints, getSummary, onRemoteChange, saveKeypoints, saveSummary } from '@/core/storage/repository';
 import { getSlicedTranscript } from '@/core/transcript/slicer';
 import { usePlatform } from '@/ui/PlatformContext';
 import { useToast } from '@/ui/toast/ToastContext';
@@ -71,8 +71,14 @@ export function useInsights(): UseInsights {
   }, [ctx.contentId]);
 
   useEffect(() => {
-    void loadFromDb();
-  }, [loadFromDb]);
+    // A storage failure is already reported by the timeline; just log it here.
+    const load = () => loadFromDb().catch((error: unknown) => console.error('Failed to load saved insights', error));
+    void load();
+    // A summary made on another device arrives through the server refresh.
+    return onRemoteChange((contentId) => {
+      if (contentId === ctx.contentId) void load();
+    });
+  }, [loadFromDb, ctx.contentId]);
 
   /** The network generation flow (no cache checks — callers decide). */
   const runGeneration = useCallback(async () => {

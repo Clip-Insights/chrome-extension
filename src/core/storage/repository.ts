@@ -1,151 +1,178 @@
-import type {
-  KeypointsRecord,
-  NoteRecord,
-  ScreenshotRecord,
-  SummaryRecord,
-  TimelineItem,
-} from '@/core/types';
-import { promisifyRequest, STORE, withStore } from './db';
+import type { KeypointsRecord, NoteRecord, ScreenshotRecord, SummaryRecord, TimelineItem } from '@/core/types';
+import { CLIP_STORE } from './clipDb';
+import { callStorage } from './frameClient';
+import { migrateLegacyData, type MigrationCounts } from './legacy/migration';
+import type { ScreenshotInput } from './localStore';
+import type { ContentRef } from './recordRules';
+import { openContent } from '@/core/sync/messages';
+
+export type { ScreenshotInput } from './localStore';
 
 /**
- * Typed persistence API for notes, screenshots, summaries and key points.
- * `contentId` is the platform-neutral key (stored in the legacy `videoUrl` field).
+ * Typed persistence API for notes, screenshots, summaries and key points, used
+ * by the panel. Since 4.1.0 the data lives in `ClipInsightsDB` in the extension
+ * origin and every call goes through the storage frame
+ * (docs/adr/0002-extension-origin-storage-frame.md).
  */
 
-function getAllByContent<T>(store: IDBObjectStore, contentId: string): Promise<T[]> {
-  return promisifyRequest(store.index('byVideoUrl').getAll(contentId) as IDBRequest<T[]>);
+let platformId: string | null = null;
+let migration: Promise<MigrationCounts> = Promise.resolve({ copied: 0, skipped: 0, unusable: 0 });
+
+/**
+ * Called when the panel mounts: sets the platform that new records belong to
+ * and copies anything left in the old youtube.com database. Returns the
+ * migration, which rejects if it could not finish (old data then stays put).
+ */
+export function prepareStorage(platform: string): Promise<MigrationCounts> {
+  platformId = platform;
+  migration = migrateLegacyData(platform);
+  return migration;
+}
+
+/** The migration started by the latest `prepareStorage`, for the panel to report. */
+export function storageMigration(): Promise<MigrationCounts> {
+  return migration;
+}
+
+function ref(contentId: string): ContentRef {
+  if (!platformId) throw new Error('Storage used before prepareStorage()');
+  return { platform: platformId, contentId };
+}
+
+/**
+ * Reads and writes wait for the migration so the panel shows migrated items.
+ * A failed migration is reported by the panel and does not block storage.
+ */
+async function afterMigration(): Promise<void> {
+  await migration.catch(() => undefined);
 }
 
 // --- Notes ---------------------------------------------------------------
 
-export function saveNote(text: string, videoTimestamp: number, contentId: string): Promise<NoteRecord> {
-  const entry: NoteRecord = { text, videoTimestamp: Number(videoTimestamp), videoUrl: contentId, createdAt: Date.now() };
-  return withStore(STORE.textNotes, 'readwrite', async (tx) => {
-    const id = await promisifyRequest(tx.objectStore(STORE.textNotes).add(entry) as IDBRequest<number>);
-    return { ...entry, id };
-  });
+export async function saveNote(text: string, videoTimestamp: number, contentId: string): Promise<NoteRecord> {
+  await afterMigration();
+  return callStorage('saveNote', { ...ref(contentId), text, videoTimestamp: Number(videoTimestamp) });
 }
 
-export function getNotes(contentId: string): Promise<NoteRecord[]> {
-  return withStore(STORE.textNotes, 'readonly', (tx) => getAllByContent<NoteRecord>(tx.objectStore(STORE.textNotes), contentId));
+export async function deleteNote(id: number): Promise<void> {
+  await afterMigration();
+  return callStorage('deleteNote', { id });
 }
 
-export function deleteNote(id: number): Promise<void> {
-  return withStore(STORE.textNotes, 'readwrite', (tx) => {
-    tx.objectStore(STORE.textNotes).delete(id);
-  });
-}
-
-export function updateNote(id: number, patch: Partial<NoteRecord>): Promise<void> {
-  return withStore(STORE.textNotes, 'readwrite', async (tx) => {
-    const store = tx.objectStore(STORE.textNotes);
-    const existing = await promisifyRequest(store.get(id) as IDBRequest<NoteRecord | undefined>);
-    if (!existing) throw new Error(`Note ${id} not found`);
-    store.put({ ...existing, ...patch });
-  });
+export async function updateNote(id: number, patch: Pick<NoteRecord, 'text'>): Promise<void> {
+  await afterMigration();
+  return callStorage('updateNote', { id, text: patch.text });
 }
 
 // --- Screenshots ---------------------------------------------------------
 
-export interface ScreenshotInput {
-  blob: Blob;
-  width: number;
-  height: number;
-}
-
-export function saveScreenshot(
+export async function saveScreenshot(
   { blob, width, height }: ScreenshotInput,
   videoTimestamp: number,
   contentId: string,
 ): Promise<ScreenshotRecord> {
-  const entry: ScreenshotRecord = {
-    blob,
-    width,
-    height,
-    videoTimestamp: Number(videoTimestamp),
-    videoUrl: contentId,
-    createdAt: Date.now(),
-  };
-  return withStore(STORE.screenshots, 'readwrite', async (tx) => {
-    const id = await promisifyRequest(tx.objectStore(STORE.screenshots).add(entry) as IDBRequest<number>);
-    return { ...entry, id };
-  });
+  await afterMigration();
+  return callStorage('saveScreenshot', { ...ref(contentId), blob, width, height, videoTimestamp: Number(videoTimestamp) });
 }
 
-export function getScreenshots(contentId: string): Promise<ScreenshotRecord[]> {
-  return withStore(STORE.screenshots, 'readonly', (tx) => getAllByContent<ScreenshotRecord>(tx.objectStore(STORE.screenshots), contentId));
-}
-
-export function deleteScreenshotById(id: number): Promise<void> {
-  return withStore(STORE.screenshots, 'readwrite', (tx) => {
-    tx.objectStore(STORE.screenshots).delete(id);
-  });
+export async function deleteScreenshotById(id: number): Promise<void> {
+  await afterMigration();
+  return callStorage('deleteScreenshot', { id });
 }
 
 // --- Summary / Key points ------------------------------------------------
 
-export function saveSummary(text: string, contentId: string): Promise<void> {
-  return withStore(STORE.summaries, 'readwrite', (tx) => {
-    tx.objectStore(STORE.summaries).add({ text, videoUrl: contentId, createdAt: Date.now() });
-  });
+export async function saveSummary(text: string, contentId: string): Promise<void> {
+  await afterMigration();
+  return callStorage('saveInsight', { ...ref(contentId), kind: CLIP_STORE.summaries, text });
 }
 
 export async function getSummary(contentId: string): Promise<SummaryRecord | null> {
-  const rows = await withStore(STORE.summaries, 'readonly', (tx) =>
-    getAllByContent<SummaryRecord>(tx.objectStore(STORE.summaries), contentId),
-  );
-  return rows[0] ?? null;
+  await afterMigration();
+  return callStorage('getInsight', { ...ref(contentId), kind: CLIP_STORE.summaries });
 }
 
-export function saveKeypoints(text: string, contentId: string): Promise<void> {
-  return withStore(STORE.keypoints, 'readwrite', (tx) => {
-    tx.objectStore(STORE.keypoints).add({ text, videoUrl: contentId, createdAt: Date.now() });
-  });
+export async function saveKeypoints(text: string, contentId: string): Promise<void> {
+  await afterMigration();
+  return callStorage('saveInsight', { ...ref(contentId), kind: CLIP_STORE.keypoints, text });
 }
 
 export async function getKeypoints(contentId: string): Promise<KeypointsRecord | null> {
-  const rows = await withStore(STORE.keypoints, 'readonly', (tx) =>
-    getAllByContent<KeypointsRecord>(tx.objectStore(STORE.keypoints), contentId),
-  );
-  return rows[0] ?? null;
+  await afterMigration();
+  return callStorage('getInsight', { ...ref(contentId), kind: CLIP_STORE.keypoints });
 }
 
 /** Delete the cached summary and key points for a content item (regenerate/clear). */
-export function deleteInsights(contentId: string): Promise<void> {
-  const stores = [STORE.summaries, STORE.keypoints];
-  return withStore(stores, 'readwrite', async (tx) => {
-    for (const name of stores) {
-      const store = tx.objectStore(name);
-      const items = await promisifyRequest(
-        store.index('byVideoUrl').getAll(contentId) as IDBRequest<Array<{ id?: number }>>,
-      );
-      for (const item of items) if (item.id !== undefined) store.delete(item.id);
-    }
-  });
+export async function deleteInsights(contentId: string): Promise<void> {
+  await afterMigration();
+  return callStorage('deleteInsights', ref(contentId));
 }
 
 // --- Aggregate views -----------------------------------------------------
 
 /** Merged notes + screenshots for a content item, sorted by timestamp. */
 export async function getTimeline(contentId: string): Promise<TimelineItem[]> {
-  const [notes, screenshots] = await Promise.all([getNotes(contentId), getScreenshots(contentId)]);
-  const items: TimelineItem[] = [
-    ...notes.map((data): TimelineItem => ({ type: 'note', data })),
-    ...screenshots.map((data): TimelineItem => ({ type: 'screenshot', data })),
-  ];
-  return items.sort((a, b) => a.data.videoTimestamp - b.data.videoTimestamp);
+  await afterMigration();
+  return callStorage('getTimeline', ref(contentId));
 }
 
 /** Delete every record (notes, screenshots, summary, key points) for a content item. */
-export function deleteAllForContent(contentId: string): Promise<void> {
-  const stores = [STORE.textNotes, STORE.screenshots, STORE.summaries, STORE.keypoints];
-  return withStore(stores, 'readwrite', async (tx) => {
-    for (const name of stores) {
-      const store = tx.objectStore(name);
-      const items = await promisifyRequest(
-        store.index('byVideoUrl').getAll(contentId) as IDBRequest<Array<{ id?: number }>>,
-      );
-      for (const item of items) if (item.id !== undefined) store.delete(item.id);
-    }
-  });
+export async function deleteAllForContent(contentId: string): Promise<void> {
+  await afterMigration();
+  return callStorage('deleteAllForContent', ref(contentId));
+}
+
+// --- Sync ------------------------------------------------------------------
+
+type ChangeListener = (contentId: string) => void;
+const changeListeners = new Set<ChangeListener>();
+const refreshing = new Map<string, Promise<boolean>>();
+
+/** Be told when a server refresh changed a content item's records. Returns the unsubscribe. */
+export function onRemoteChange(listener: ChangeListener): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
+/**
+ * Ask the service worker to bring a content item up to date: record the visit,
+ * merge the server's copy (paid plans) and download missing screenshot images.
+ * Listeners hear about it when something changed. Never rejects.
+ */
+export function refreshFromServer(contentId: string): Promise<boolean> {
+  const running = refreshing.get(contentId);
+  if (running) return running;
+  const run = (async () => {
+    await afterMigration();
+    const { platform } = ref(contentId);
+    const { changed } = await openContent(platform, contentId);
+    if (changed) changeListeners.forEach((listener) => listener(contentId));
+    return changed;
+  })()
+    .catch((error: unknown) => {
+      console.error('Clip Insights: could not refresh from the server', error);
+      return false;
+    })
+    .finally(() => refreshing.delete(contentId));
+  refreshing.set(contentId, run);
+  return run;
+}
+
+// --- Retention -------------------------------------------------------------
+
+/**
+ * Ask the storage frame to purge expired local records, when the browser is
+ * idle. The frame runs it at most once a day (ARCHITECTURE.md#notes-screenshots-and-storage),
+ * so calling this on every panel mount is cheap.
+ */
+export function schedulePurge(): void {
+  const run = () => {
+    afterMigration()
+      .then(() => callStorage('purgeIfDue', {}))
+      .catch((error: unknown) => console.error('Clip Insights: retention purge failed', error));
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 10_000 });
+  else setTimeout(run, 2_000);
 }

@@ -1,5 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { isolateKeyboard } from '@/core/keyboard/isolateKeyboard';
+import { prepareStorage } from '@/core/storage/repository';
 import type { PlatformAdapter, VideoContext } from '@/core/platform/types';
 import { App } from '@/ui/App';
 import { registerPanelFonts } from '@/ui/fonts';
@@ -41,6 +42,10 @@ export function mountPanel(target: Element, adapter: PlatformAdapter, ctx: Video
   // Keep the host platform's global keyboard shortcuts from firing while the
   // user types in the panel (see isolateKeyboard).
   releaseKeyboard = isolateKeyboard(shadow);
+
+  // Opens the storage frame and copies anything older versions left in the
+  // youtube.com database; the panel reports a failure (useStorageNotice).
+  void prepareStorage(adapter.id).catch(() => undefined);
 
   root = createRoot(container);
   // Keying by contentId resets all feature state when the content changes.

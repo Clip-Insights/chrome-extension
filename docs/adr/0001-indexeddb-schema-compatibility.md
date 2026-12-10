@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-07
-- **Applies to:** `src/core/storage/*`, `src/core/types.ts`
+- **Applies to:** `src/core/storage/legacy/*` (until 4.0.x: `src/core/storage/*`, `src/core/types.ts`)
+- **Since 4.1.0:** the panel stores its data in `ClipInsightsDB` ([ADR 0002](0002-extension-origin-storage-frame.md)). This database is only read and emptied by the migration, and the rules below still apply to it.
 
 ## Context
 

@@ -36,8 +36,8 @@ export function useAuth(): UseAuth {
   }, [refresh]);
 
   const logout = useCallback(() => {
-    sessionLogout();
     setStatus('logged-out');
+    void sessionLogout();
   }, []);
 
   return { status, login, googleLogin, logout, refresh };

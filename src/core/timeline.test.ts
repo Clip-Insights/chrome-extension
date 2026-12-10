@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { countOfType } from './timeline';
-import type { TimelineItem } from './types';
+import type { SyncFields, TimelineItem } from './types';
+
+const sync: SyncFields = {
+  platform: 'youtube',
+  contentId: 'vid',
+  createdAt: 0,
+  updatedAt: 0,
+  syncStatus: 'local',
+  deleted: false,
+  lastAccessedAt: 0,
+};
 
 const note = (id: number): TimelineItem => ({
   type: 'note',
-  data: { id, text: 'n', videoTimestamp: id, videoUrl: 'vid', createdAt: 0 },
+  data: { ...sync, id, clientId: `n${id}`, text: 'n', videoTimestamp: id },
 });
 const shot = (id: number): TimelineItem => ({
   type: 'screenshot',
-  data: { id, url: 'data:', videoTimestamp: id, videoUrl: 'vid', createdAt: 0 },
+  data: { ...sync, id, clientId: `s${id}`, url: 'data:', blobEvicted: false, videoTimestamp: id },
 });
 
 describe('countOfType', () => {

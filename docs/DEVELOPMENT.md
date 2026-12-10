@@ -56,8 +56,30 @@ Load the production build by pointing **Load unpacked** at `dist/`. After every 
 - **Watch it run:** set `HEADED=1` (PowerShell: `$env:HEADED=1; npm run test:e2e`).
 - **Run one test:** `npx playwright test -g "screenshot limit"` (after `npm run build`).
 - **Plan limits:** with no backend configured, the extension uses its offline guest plan (10 screenshots per video); the limit test reads the cap from the toast, so it works with any plan.
+- **Where tests read data:** the panel's data is in `ClipInsightsDB` in the extension origin, so tests read and seed it through the service worker (the `serviceWorker` fixture and `evaluate`). The old `YouTubeNotesDatabase` is seeded from the page's main world to test migration.
 
 Two Chrome details the fixture (`e2e/fixtures.ts`) handles: Playwright launches Chrome with `--disable-extensions` by default, and branded Chrome ignores `--load-extension`. The fixture removes the first flag and loads the extension with the DevTools command `Extensions.loadUnpacked` instead.
+
+### Sync end-to-end tests
+
+`e2e/sync.spec.ts` runs the extension against a real backend: upload in the background, a second browser profile receiving a note and screenshot, delete propagation, eviction and re-hydration, Free users staying local, and the move of saved sign-ins out of youtube.com storage. It is skipped unless these are set:
+
+| Variable | Value |
+| --- | --- |
+| `E2E_SYNC_API` | Backend base URL. Build `dist/` with the same `VITE_API_URL`. |
+| `E2E_SYNC_EMAIL`, `E2E_SYNC_PASSWORD` | A user on a plan with `cloud_sync` (Pro). |
+| `E2E_FREE_EMAIL` | Optional: a Free user with the same password. |
+| `E2E_TOKEN_SECRET` | Optional: the build's `VITE_TOKEN_SECRET`, to seed a sign-in the way older versions stored it. |
+
+The backend needs a private bucket for `PRIVATE_STORAGE_BUCKET_NAME` whose CORS rules allow `chrome-extension://*` to `GET` and `PUT` with the `content-type` header. Locally, an S3 stand-in works: for example `uvx --from "moto[server]" moto_server -p 9000` with `STORAGE_ENDPOINT_URL=http://127.0.0.1:9000`, plus a local database. Never point these tests at production: each test deletes the account's items for the test video first.
+
+```powershell
+$env:VITE_API_URL='http://127.0.0.1:8000'; $env:VITE_TOKEN_SECRET='e2e-token-secret'; npm run build
+$env:E2E_SYNC_API='http://127.0.0.1:8000'; $env:E2E_SYNC_EMAIL='pro@e2e.test'; $env:E2E_SYNC_PASSWORD='…'
+npx playwright test e2e/sync.spec.ts
+```
+
+With `E2E_SYNC_API` set, the fixture also turns off Chrome's Local Network Access checks, which otherwise block the panel on youtube.com from calling a backend on `127.0.0.1`.
 
 These tests depend on YouTube's live page, so a YouTube layout change, consent screen or slow network can fail them without an extension bug. Check the failing test's `failure.png` in `test-results/` before changing extension code.
 
@@ -66,8 +88,10 @@ These tests depend on YouTube's live page, so a YouTube layout change, consent s
 ```
 src/
   content/      content-script entry + Shadow-DOM mount
-  core/         platform-agnostic services: platform abstraction, storage (IndexedDB),
-                api, auth, transcript, screenshot, pdf, limits, time, format
+  core/         platform-agnostic services: platform abstraction, storage (IndexedDB,
+                storage-frame protocol, migration), api, auth, transcript, screenshot,
+                pdf, limits, time, format
+  storage-frame/ hidden extension page that owns ClipInsightsDB for the panel
   platforms/    platform adapters (youtube/) + registry wiring
   features/     vertical UI slices: timeline, insights, chat, auth, export, transcript
   ui/           App/Panel composition, shared components, icons, scoped styles

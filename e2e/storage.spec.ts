@@ -1,70 +1,126 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures';
 import {
+  addNote,
   addRows,
   captureScreenshot,
+  contentIdOf,
   DAY_MS,
   deleteFirstScreenshot,
   LAST_PURGE_KEY,
+  makeJpegDataUrl,
+  notes,
   openVideo,
   readAll,
+  type Row,
   screenshots,
+  storageGet,
+  storageRemove,
+  storageSet,
   STORES,
+  syncFields,
   toasts,
 } from './helpers';
 
 /**
- * Storage behaviour of the built extension on real YouTube: retention, the
- * once-a-day purge gate, Blob screenshots, per-video limits, records written by
- * 4.0.5, and PDF export. See docs/adr/0001-indexeddb-schema-compatibility.md.
+ * Storage behaviour of the built extension on real YouTube: the panel's data in
+ * ClipInsightsDB (extension origin), retention, the once-a-day purge gate, Blob
+ * screenshots, per-video limits, data-URL screenshots, and PDF export.
+ * See docs/adr/0002-extension-origin-storage-frame.md.
  */
 
 test.afterEach(({ extensionErrors }) => {
   expect(extensionErrors, 'extension errors in the page or console').toEqual([]);
 });
 
-test('retention deletes expired rows and keeps fresh ones in every store', async ({ page }) => {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+test('panel writes land in ClipInsightsDB, readable by the service worker', async ({ page, serviceWorker }) => {
   await openVideo(page);
+  await addNote(page, 'written through the frame');
+  await expect(notes(page)).toHaveText(['written through the frame']);
+  await captureScreenshot(page);
+  await expect(screenshots(page)).toHaveCount(1);
+
+  // If Chrome ever partitioned the frame's storage under youtube.com, these
+  // would be missing here (ADR 0002).
+  const [note] = await readAll(serviceWorker, 'notes');
+  expect(note).toMatchObject({
+    text: 'written through the frame',
+    platform: 'youtube',
+    contentId: expect.stringContaining('aqz-KE-bpKQ'),
+    syncStatus: 'local',
+    deleted: false,
+  });
+  expect(note.clientId).toMatch(UUID);
+  expect(note.updatedAt).toBe(note.createdAt);
+  expect(note.lastAccessedAt).toBe(note.createdAt);
+
+  const [shot] = await readAll(serviceWorker, 'screenshots');
+  expect(shot).toMatchObject({ syncStatus: 'local', blobEvicted: false, deleted: false, contentId: note.contentId });
+  expect(shot.clientId).toMatch(UUID);
+  expect(shot.clientId).not.toBe(note.clientId);
+});
+
+test('retention deletes expired local rows and keeps fresh and non-local ones in every store', async ({
+  page,
+  serviceWorker,
+}) => {
+  await openVideo(page);
+  // Let the first mount's purge finish so it cannot race the seeding below.
+  await expect.poll(() => storageGet(serviceWorker, LAST_PURGE_KEY), { timeout: 20_000 }).toEqual(expect.any(Number));
   const now = Date.now();
+  const old = now - 6 * DAY_MS;
   for (const store of STORES) {
-    // Creation order matters: retention walks keys oldest-first.
-    const old = { videoUrl: 'ret-old', createdAt: now - 6 * DAY_MS, text: 'old', url: 'data:,', videoTimestamp: 1 };
-    await addRows(page, store, [old, { ...old }, { ...old, videoUrl: 'ret-fresh', createdAt: now }]);
+    const extra = (tag: string): Row =>
+      store === 'notes'
+        ? { clientId: `${store}-${tag}`, text: tag, videoTimestamp: 1 }
+        : store === 'screenshots'
+          ? { clientId: `${store}-${tag}`, url: 'data:,', blobEvicted: false, videoTimestamp: 1 }
+          : { text: tag };
+    // Summaries and key points are one per video, so every row gets its own video.
+    await addRows(serviceWorker, store, [
+      { ...syncFields('ret-old-1', old), ...extra('old-1') },
+      { ...syncFields('ret-old-2', old), ...extra('old-2') },
+      { ...syncFields('ret-synced', old, 'synced'), ...extra('synced') },
+      { ...syncFields('ret-pending', old, 'pending'), ...extra('pending') },
+      { ...syncFields('ret-error', old, 'error'), ...extra('error') },
+      { ...syncFields('ret-fresh', now), ...extra('fresh') },
+    ]);
   }
-  await page.evaluate((key) => localStorage.removeItem(key), LAST_PURGE_KEY);
+  await storageRemove(serviceWorker, LAST_PURGE_KEY);
 
   await openVideo(page);
-  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_PURGE_KEY)).not.toBeNull();
+  await expect.poll(() => storageGet(serviceWorker, LAST_PURGE_KEY), { timeout: 20_000 }).toEqual(expect.any(Number));
 
   for (const store of STORES) {
-    const rows = await readAll(page, store);
-    expect(rows.filter((r) => r.videoUrl === 'ret-old'), `${store}: expired rows`).toHaveLength(0);
-    expect(rows.filter((r) => r.videoUrl === 'ret-fresh'), `${store}: fresh rows`).toHaveLength(1);
+    const ids = (await readAll(serviceWorker, store)).map((r) => r.contentId).sort();
+    expect(ids, `${store}: only expired local rows are gone`).toEqual(['ret-error', 'ret-fresh', 'ret-pending', 'ret-synced']);
   }
 });
 
-test('retention runs at most once a day', async ({ page }) => {
+test('retention runs at most once a day', async ({ page, serviceWorker }) => {
   await openVideo(page);
-  // The first mount purged and recorded the time. Add an expired row to an empty store.
-  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_PURGE_KEY)).not.toBeNull();
-  await addRows(page, 'keypoints', [{ videoUrl: 'gate-old', createdAt: Date.now() - 6 * DAY_MS, text: 'old' }]);
+  // The first mount purged and recorded the time. Add an expired row.
+  await expect.poll(() => storageGet(serviceWorker, LAST_PURGE_KEY), { timeout: 20_000 }).toEqual(expect.any(Number));
+  await addRows(serviceWorker, 'keypoints', [{ ...syncFields('gate-old', Date.now() - 6 * DAY_MS), text: 'old' }]);
 
   await openVideo(page);
   // Longer than the idle-callback timeout (10 s), so a purge would have run.
   await page.waitForTimeout(11_000);
-  expect(await readAll(page, 'keypoints'), 'expired row kept: last purge was under a day ago').toHaveLength(1);
+  expect(await readAll(serviceWorker, 'keypoints'), 'expired row kept: last purge was under a day ago').toHaveLength(1);
 
-  await page.evaluate(([key, at]) => localStorage.setItem(key, String(at)), [LAST_PURGE_KEY, Date.now() - 2 * DAY_MS] as const);
+  await storageSet(serviceWorker, LAST_PURGE_KEY, Date.now() - 2 * DAY_MS);
   await openVideo(page);
-  await expect.poll(async () => (await readAll(page, 'keypoints')).length, { timeout: 20_000 }).toBe(0);
+  await expect.poll(async () => (await readAll(serviceWorker, 'keypoints')).length, { timeout: 20_000 }).toBe(0);
 });
 
-test('a screenshot is stored as a JPEG Blob with its size and shown lazily', async ({ page }) => {
+test('a screenshot is stored as a JPEG Blob with its size and shown lazily', async ({ page, serviceWorker }) => {
   await openVideo(page);
   await captureScreenshot(page);
   await expect(screenshots(page)).toHaveCount(1);
 
-  const [row] = await readAll(page, 'screenshots');
+  const [row] = await readAll(serviceWorker, 'screenshots');
   expect(row.blob).toMatchObject({ isBlob: true, type: 'image/jpeg' });
   expect(row).not.toHaveProperty('url');
   expect(row.width).toBeGreaterThan(0);
@@ -80,14 +136,14 @@ test('a screenshot is stored as a JPEG Blob with its size and shown lazily', asy
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 });
 
-test('the screenshot limit counts stored screenshots, not a separate counter', async ({ page }) => {
+test('the screenshot limit counts stored screenshots, not a separate counter', async ({ page, serviceWorker }) => {
   await openVideo(page);
   await captureScreenshot(page);
   await expect(screenshots(page)).toHaveCount(1);
 
   // 4.0.5 kept a localStorage counter that could drift; it must be ignored now.
-  const [{ videoUrl }] = await readAll(page, 'screenshots');
-  await page.evaluate((id) => localStorage.setItem(`${id}_screenshotCount`, '999'), videoUrl as string);
+  const [{ contentId }] = await readAll(serviceWorker, 'screenshots');
+  await page.evaluate((id) => localStorage.setItem(`${id}_screenshotCount`, '999'), contentId as string);
   await captureScreenshot(page);
   await expect(screenshots(page)).toHaveCount(2);
 
@@ -106,27 +162,24 @@ test('the screenshot limit counts stored screenshots, not a separate counter', a
 
   await deleteFirstScreenshot(page);
   await expect(screenshots(page)).toHaveCount(cap - 1);
+  expect(await readAll(serviceWorker, 'screenshots'), 'a local screenshot is deleted, not tombstoned').toHaveLength(cap - 1);
   await captureScreenshot(page);
   await expect(screenshots(page), 'deleting one frees one slot').toHaveCount(cap);
 });
 
-test('a 4.0.5 data-URL screenshot still shows and exports next to new ones', async ({ page }) => {
+test('a data-URL screenshot still shows and exports next to new ones', async ({ page, serviceWorker }) => {
   await openVideo(page);
+  await addNote(page, 'anchor');
   await captureScreenshot(page);
   await expect(screenshots(page)).toHaveCount(1);
-  const [{ videoUrl }] = await readAll(page, 'screenshots');
+  const contentId = await contentIdOf(serviceWorker);
 
-  const legacyDataUrl = await page.evaluate(() => {
-    const c = document.createElement('canvas');
-    c.width = 320;
-    c.height = 180;
-    const g = c.getContext('2d')!;
-    g.fillStyle = '#c0392b';
-    g.fillRect(0, 0, 320, 180);
-    return c.toDataURL('image/jpeg', 0.8);
-  });
-  // Exactly the shape 4.0.5 wrote: data URL in `url`, no blob/width/height.
-  await addRows(page, 'screenshots', [{ url: legacyDataUrl, videoTimestamp: 0.5, videoUrl, createdAt: Date.now() }]);
+  // A screenshot whose data URL migration could not turn into a Blob keeps it
+  // in `url`, with no blob or size: readers must still accept that form.
+  const legacyDataUrl = await makeJpegDataUrl(page);
+  await addRows(serviceWorker, 'screenshots', [
+    { ...syncFields(contentId, Date.now()), clientId: 'url-only', url: legacyDataUrl, blobEvicted: false, videoTimestamp: 0.5 },
+  ]);
 
   await openVideo(page);
   await expect(screenshots(page)).toHaveCount(2);

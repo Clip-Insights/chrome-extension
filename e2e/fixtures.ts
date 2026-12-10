@@ -2,13 +2,26 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test as base, chromium, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, chromium, type BrowserContext, type Page, type Worker } from '@playwright/test';
 
 const EXTENSION_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+
+/**
+ * Chrome flags for every test profile. A sync run against a backend on this
+ * machine (E2E_SYNC_API) needs Local Network Access checks off: they block a
+ * public page (youtube.com, where the panel runs) from calling 127.0.0.1.
+ */
+export function chromeArgs(): string[] {
+  const args = ['--enable-unsafe-extension-debugging', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
+  if (process.env.E2E_SYNC_API) args.push('--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights');
+  return args;
+}
 
 interface Fixtures {
   context: BrowserContext;
   extensionId: string;
+  /** The extension's service worker, which can open ClipInsightsDB directly. */
+  serviceWorker: Worker;
   page: Page;
   /** Extension-related console errors and uncaught page errors seen during the test. */
   extensionErrors: string[];
@@ -34,7 +47,7 @@ export const test = base.extend<Fixtures>({
       ignoreDefaultArgs: ['--disable-extensions'],
       acceptDownloads: true,
       viewport: { width: 1400, height: 1000 },
-      args: ['--enable-unsafe-extension-debugging', '--mute-audio', '--autoplay-policy=no-user-gesture-required'],
+      args: chromeArgs(),
     });
     await use(context);
     // Self-launched contexts aren't covered by Playwright's automatic failure
@@ -55,6 +68,20 @@ export const test = base.extend<Fixtures>({
     const cdp = await browser.newBrowserCDPSession();
     const { id } = await cdp.send('Extensions.loadUnpacked', { path: EXTENSION_DIR });
     await use(id);
+  },
+
+  serviceWorker: async ({ context, extensionId }, use) => {
+    const ours = (w: Worker) => w.url().startsWith(`chrome-extension://${extensionId}/`);
+    // Poll as well as listen: the worker may register between the two.
+    const deadline = Date.now() + 15_000;
+    let worker = context.serviceWorkers().find(ours);
+    while (!worker && Date.now() < deadline) {
+      worker = await context
+        .waitForEvent('serviceworker', { predicate: ours, timeout: 1_000 })
+        .catch(() => context.serviceWorkers().find(ours));
+    }
+    if (!worker) throw new Error('The extension service worker did not start');
+    await use(worker);
   },
 
   extensionErrors: async ({}, use) => {

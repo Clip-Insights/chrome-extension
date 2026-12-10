@@ -10,7 +10,7 @@ This file is **standards and guidelines only**. For *what the extension is and h
 
 - **Vite + React 18 + TypeScript**, Manifest V3, built with **CRXJS**.
 - **UI is mounted in a Shadow DOM**; styles are scoped in `src/ui/styles.css` (one design system, CSS custom properties, fixed-height panel via `--ci-panel-height`).
-- **Persistence:** IndexedDB (`src/core/storage`) + `localStorage` for small flags (last retention run). Per-video note/screenshot limits are counted from the stored items, not a separate counter. The DB name/version/stores/indices are **frozen** for data continuity — do not change them. Adding optional record fields is allowed under the conditions in [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md), which is the authority on what "frozen" covers.
+- **Persistence:** IndexedDB `ClipInsightsDB` in the extension origin (`src/core/storage`), reached from the panel only through the hidden storage frame ([ADR 0002](./docs/adr/0002-extension-origin-storage-frame.md)); `chrome.storage.local` for small flags (last retention run, migration high-water marks, sync state) and the encrypted JWTs, so the service worker can sync without a YouTube tab. Server sync for paid plans runs only in the service worker (`src/background/sync`); its conflict rules are pure functions in `rules.ts`. Per-video note/screenshot limits are counted from the stored items, not a separate counter. The old youtube.com database `YouTubeNotesDatabase` is **frozen** and only read and emptied by the migration — see [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md) for what "frozen" covers. `ClipInsightsDB` may change only through a version bump with additive upgrade steps.
 - **Tests:** **Vitest** (`node` environment) for pure logic.
 
 ## Commands
@@ -58,7 +58,11 @@ Load the unpacked build from `dist/` at `chrome://extensions`. **After every reb
 
 ### Critical anti-patterns (do not do these)
 
-- Changing the IndexedDB name, version, stores, keys or indexes, or renaming/removing/retyping an existing record field (breaks existing users' data). Optional new fields with fallbacks are fine — see [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md).
+- Changing `YouTubeNotesDatabase`'s name, version, stores, keys or indexes, or renaming/removing/retyping one of its record fields (breaks users who have not migrated yet) — see [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md). Changing `ClipInsightsDB` without a version bump, or in a way that is not additive.
+- Opening IndexedDB from the content script for panel data, or adding a storage-frame operation without validating its arguments in `core/storage/protocol.ts`. The frame must keep refusing ports that fail the nonce handshake.
+- Deleting a record whose `syncStatus` is not `local` in retention or cleanup code (it may be a paid user's unsynced work).
+- Evicting or overwriting a `pending` or `error` record (unsent user work), or settling an outbox result without checking that the record's `updatedAt` is still the one sent. Adding sync paths for Free or guest users: sync is for plans with `cloud_sync` only.
+- Storing tokens in page-readable storage (`localStorage` on youtube.com). Use `core/auth/tokenStore.ts`.
 - Putting platform-specific logic outside a `PlatformAdapter`.
 - Importing across feature internals.
 - Swallowing errors (no toast / no log) — especially around storage and streaming.
@@ -74,4 +78,4 @@ Load the unpacked build from `dist/` at `chrome://extensions`. **After every reb
 - Tests are `*.test.ts` next to the code they cover; the env is `node`, so test **pure logic** (parsing, slicing, limits/quota, time, transcript cache).
 - For browser-only APIs (e.g. `localStorage`), stub them in the test (`vi.stubGlobal`) or pull the logic into a pure function, rather than adding a DOM environment.
 - Cover edge cases: empty/nullish input, boundary values (limits at 0 and max), and the rolling-window reset.
-- DOM/canvas/IndexedDB-heavy code (PDF generation, screenshot capture, React components) isn't unit-tested in the `node` env — verify it with the **Playwright e2e suite** in `e2e/` (`npm run test:e2e`, see [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md#end-to-end-tests)) and by rendering. When you change storage, capture, the timeline or export, run it and extend it.
+- DOM/canvas/IndexedDB-heavy code (PDF generation, screenshot capture, the storage frame, migration, React components) isn't unit-tested in the `node` env — verify it with the **Playwright e2e suite** in `e2e/` (`npm run test:e2e`, see [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md#end-to-end-tests)) and by rendering. When you change storage, capture, the timeline or export, run it and extend it. Keep the test that writes through the panel and reads `ClipInsightsDB` from the service worker: it is the guard against Chrome partitioning the frame's storage.
