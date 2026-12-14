@@ -1,0 +1,42 @@
+# Local checks, run by prek (https://prek.j178.dev). Set up once per clone: `prek install`.
+# Commit: fast checks on staged files. Push: tests and production build.
+minimum_prek_version = "0.6.1"
+default_install_hook_types = ["pre-commit", "pre-push"]
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "check-merge-conflict" },
+  { id = "detect-private-key" },
+  { id = "check-added-large-files", args = ["--maxkb=1024"] },
+]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "typecheck"
+name = "typecheck"
+language = "system"
+entry = "npm run typecheck"
+files = '\.(ts|tsx)$|^tsconfig\.json$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "test"
+name = "test"
+language = "system"
+entry = "npm test"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "build"
+name = "build"
+language = "system"
+entry = "npm run build"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]

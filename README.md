@@ -39,6 +39,24 @@ npm run build
 
 Load `dist/` as an unpacked extension at `chrome://extensions`. Run `npm test` for the core test suite.
 
+## Local checks
+
+Git hooks run these checks on your machine through [prek](https://prek.j178.dev). There is no cloud CI.
+
+```bash
+uv tool install prek   # once per machine
+prek install           # once per clone
+```
+
+| When | What runs |
+| --- | --- |
+| On commit | Type check |
+| On push | Unit tests and production build |
+
+Every commit is also checked for private keys, merge conflict markers and files over 1 MB. To run everything by hand, use `prek run --all-files` and `prek run --all-files --stage pre-push`.
+
+Run `npm ci` first, since the hooks use the repo's own packages.
+
 ## Explore further
 
 [Detailed architecture](./ARCHITECTURE.md) · [Release notes](./docs/releases/README.md) · [Permissions and data flow](./docs/policies.md) · [Contributing](./AGENTS.md)
