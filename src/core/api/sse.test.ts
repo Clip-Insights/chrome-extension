@@ -34,3 +34,4 @@ describe('decodeSseToken', () => {
     expect(decodeSseToken('"unterminated')).toBe('"unterminated');
   });
 });
+it('C2 red probe', () => { expect(1).toBe(2); });
