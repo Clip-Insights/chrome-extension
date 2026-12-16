@@ -68,8 +68,9 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     build: {
+      // ./scripts/check builds into a fresh temporary directory. Vite's default
+      // never empties a directory outside the project, whatever this is set to.
       outDir: process.env.CI_EXTENSION_BUILD_DIR || 'dist',
-      emptyOutDir: true,
       target: 'es2021',
       sourcemap: true,
       // The content script bundles React + jsPDF + html2canvas into one file. That
