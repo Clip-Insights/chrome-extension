@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "$# ${1:-} ${2:-}" in
+  '0  ') groups=(fast test build) ;;
+  '1 --fast ') groups=(fast) ;;
+  '2 --only fast'|'2 --only test'|'2 --only build') groups=("$2") ;;
+  *) echo 'Usage: ./scripts/verify [--fast | --only fast|test|build]' >&2; exit 2 ;;
+esac
+source scripts/toolchain
+[[ -f node_modules/.package-lock.json ]] || { echo 'Missing dependencies. Run ./scripts/bootstrap.' >&2; exit 2; }
+export TZ=UTC CI=1 NEXT_TELEMETRY_DISABLED=1 npm_config_offline=true
+if (( $# )); then echo "Partial verification ($groups)"; fi
+for group in "${groups[@]}"; do
+  echo "Checking $group"
+  if [[ $group == fast ]]; then
+    prek run --all-files check-merge-conflict detect-private-key check-added-large-files
+  fi
+  ./scripts/check "$group" || {
+    echo "Reproduce with ./scripts/verify --only $group" >&2
+    exit 1
+  }
+done

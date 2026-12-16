@@ -14,17 +14,31 @@ The [public store listing](https://chromewebstore.google.com/detail/clip-insight
 
 ## Checks and hooks
 
-Run these checks from the repository root.
+Bootstrap and run offline verification from the repository root:
 
 ```sh
-npm run typecheck
-npm test
-npm run build
+./scripts/bootstrap          # npm ci + prek install (use --no-hooks in CI/clean exports)
+./scripts/verify             # runs fast, test, and build groups
+./scripts/verify --fast      # runs fast group only
+./scripts/verify --only build
 ```
+
+Verification groups (`scripts/check`):
+
+- `fast`: prek builtin hooks (`check-merge-conflict`, `detect-private-key`, `check-added-large-files`) and `npm run typecheck` (`tsc --noEmit`).
+- `test`: `npm test` (`vitest run`).
+- `build`: builds into a temporary directory (`CI_EXTENSION_BUILD_DIR`) using synthetic `VITE_*` defaults (release builds fail if `VITE_API_URL` or `VITE_TOKEN_SECRET` are missing), then runs `node scripts/verify-artifact.mjs <dir>` and `node --test scripts/verify-artifact.test.mjs`. The temporary build directory is removed on exit so `git status` is unchanged.
+
+`scripts/verify-artifact.mjs` enforces on the built extension:
+
+- `manifest_version` is `3`.
+- `background.service_worker` is present and references an existing bundled `assets/sw.ts-*.js` file.
+- `src/storage-frame/index.html`, all `content_scripts` JS/CSS files, `icons`/`action.default_icon` files, and `web_accessible_resources` assets are packaged.
+- Exact `permissions` (`identity`, `storage`, `unlimitedStorage`, `alarms`), `host_permissions` (`https://www.youtube.com/*`, `https://*.s3.eu-central-003.backblazeb2.com/*`), `content_scripts` `matches` (`https://www.youtube.com/*`), and `web_accessible_resources` `matches` (`https://www.youtube.com/*`).
 
 Vitest `*.test.ts` covers pure logic in Node. Browser APIs, IndexedDB, migration, rendering, and YouTube need E2E coverage in `e2e/`. `npm run test:e2e` builds and uses installed Chrome and YouTube. Select a case with `npx playwright test -g 'name'`. Page, consent, or network changes may cause environmental failures.
 
-Install hooks with `uv tool install prek==0.6.1` and `prek install`. Pre-commit runs builtins for private keys, conflict markers, and files over 1 MB, plus typecheck when staged TypeScript or tsconfig files match. Pre-push runs `npm test` and `npm run build`. Reproduce all checks with `prek run --all-files` and `prek run --all-files --stage pre-push`. Actions is enabled, but there is no hosted workflow check configured.
+Install hooks with `uv tool install prek==0.6.1` and `prek install` (or `./scripts/bootstrap`). Pre-commit runs builtins for private keys, conflict markers, and files over 1 MB, plus typecheck when staged TypeScript or tsconfig files match. Pre-push runs `./scripts/verify`. Reproduce all checks with `./scripts/verify` or `prek run --all-files` and `prek run --all-files --stage pre-push`. Actions is enabled, but there is no hosted workflow check configured.
 
 The sync suite skips when required `E2E_SYNC_*` settings are missing. When enabled it deletes test-video items. Never use real accounts. Use a disposable account and local API, database, and object storage per [DEVELOPMENT.md](DEVELOPMENT.md#sync-end-to-end-tests).
 

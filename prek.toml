@@ -24,19 +24,10 @@ files = '\.(ts|tsx)$|^tsconfig\.json$'
 pass_filenames = false
 
 [[repos.hooks]]
-id = "test"
-name = "test"
+id = "verify"
+name = "Full verification"
 language = "system"
-entry = "npm test"
-pass_filenames = false
-always_run = true
-stages = ["pre-push"]
-
-[[repos.hooks]]
-id = "build"
-name = "build"
-language = "system"
-entry = "npm run build"
+entry = "./scripts/verify"
 pass_filenames = false
 always_run = true
 stages = ["pre-push"]
