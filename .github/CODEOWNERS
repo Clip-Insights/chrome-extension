@@ -1,0 +1,8 @@
+# Verification mechanism ownership
+/.github/ @anaswaleedtahir
+/scripts/ @anaswaleedtahir
+/prek.toml @anaswaleedtahir
+/.nvmrc @anaswaleedtahir
+/.tool-versions @anaswaleedtahir
+/docs/VALIDATION.md @anaswaleedtahir
+/scripts/verify-artifact* @anaswaleedtahir

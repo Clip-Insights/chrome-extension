@@ -38,7 +38,17 @@ Verification groups (`scripts/check`):
 
 Vitest `*.test.ts` covers pure logic in Node. Browser APIs, IndexedDB, migration, rendering, and YouTube need E2E coverage in `e2e/`. `npm run test:e2e` builds and uses installed Chrome and YouTube. Select a case with `npx playwright test -g 'name'`. Page, consent, or network changes may cause environmental failures.
 
-Install hooks with `uv tool install prek==0.6.1` and `prek install` (or `./scripts/bootstrap`). Pre-commit runs builtins for private keys, conflict markers, and files over 1 MB, plus typecheck when staged TypeScript or tsconfig files match. Pre-push runs `./scripts/verify`. Reproduce all checks with `./scripts/verify` or `prek run --all-files` and `prek run --all-files --stage pre-push`. Actions is enabled, but there is no hosted workflow check configured.
+Install hooks with `uv tool install prek==0.6.1` and `prek install` (or `./scripts/bootstrap`). Pre-commit runs builtins for private keys, conflict markers, and files over 1 MB, plus typecheck when staged TypeScript or tsconfig files match. Pre-push runs `./scripts/verify`. Reproduce all checks with `./scripts/verify` or `prek run --all-files` and `prek run --all-files --stage pre-push`.
+
+## CI
+
+`.github/workflows/verify.yml` defines the `extension-verify` job on `ubuntu-24.04` (20-minute timeout) triggered on `pull_request` to `main`, `push` to `main`, `merge_group`, and `workflow_dispatch`. It runs `./scripts/bootstrap --no-hooks` and `./scripts/verify` with `permissions: contents: read` and no secrets exposed to PR code.
+
+If CI fails, reproduce the failing group locally using the printed command:
+
+```sh
+./scripts/verify --only <group>
+```
 
 The sync suite skips when required `E2E_SYNC_*` settings are missing. When enabled it deletes test-video items. Never use real accounts. Use a disposable account and local API, database, and object storage per [DEVELOPMENT.md](DEVELOPMENT.md#sync-end-to-end-tests).
 
