@@ -1,0 +1,48 @@
+# Extension validation runbook
+
+## Baseline and prerequisites
+
+Revision `953d76881c14a2a230197297b04cd8f7858227ca` on `main` matches hosted `main` (verified December 17, 2026). The repository is public under GitHub Free for organizations. `main` is unprotected. GitHub returned no rulesets or deployment records. Actions is enabled. Pins are Node 22.24.0 (`.nvmrc`), npm 10.9.9 (`packageManager`), and prek 0.6.1 (`.tool-versions`). Run `npm ci`. Checks need no production credentials.
+
+## Measured baseline · 17 December 2026
+
+Linux x86-64, UTC, clean source export, `npm ci --no-audit --no-fund --prefer-offline`, synthetic build settings and no developer environment files. Set `VITE_API_URL=http://127.0.0.1:1` and use dummy public client identifiers for local verification. Never publish these artifacts. Times include command startup and depend on cache and machine load. Both prek stages were registered through Git configuration. On this checkout, `git hook list pre-commit` and `git hook list pre-push` show them even when the hooks directory contains only samples.
+
+The clean install took 2.04 s, type checking 3.24 s and the production build 4.47 s. All 157 unit tests in 22 files passed in 1.37 s with no skips. No warnings were recorded. No browser or sync integration tests ran. Use the [development guide](DEVELOPMENT.md) for public API, OAuth and local-only test configuration.
+
+The [public store listing](https://chromewebstore.google.com/detail/clip-insights/ccgechmifoecebnimnccgahnoklklilj) retrieved for this inventory showed 4.0.5. The checked-out manifest derives 4.1.0 from `package.json`. Retain compatibility with tags `v4.0.5` and `v4.1.0` pending publisher confirmation. The listing may lag and does not prove installed version distribution, published source SHA or update completion. The publisher should record usage by version and the rollback window before retiring a reader.
+
+## Checks and hooks
+
+Run these checks from the repository root.
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+Vitest `*.test.ts` covers pure logic in Node. Browser APIs, IndexedDB, migration, rendering, and YouTube need E2E coverage in `e2e/`. `npm run test:e2e` builds and uses installed Chrome and YouTube. Select a case with `npx playwright test -g 'name'`. Page, consent, or network changes may cause environmental failures.
+
+Install hooks with `uv tool install prek==0.6.1` and `prek install`. Pre-commit runs builtins for private keys, conflict markers, and files over 1 MB, plus typecheck when staged TypeScript or tsconfig files match. Pre-push runs `npm test` and `npm run build`. Reproduce all checks with `prek run --all-files` and `prek run --all-files --stage pre-push`. Actions is enabled, but there is no hosted workflow check configured.
+
+The sync suite skips when required `E2E_SYNC_*` settings are missing. When enabled it deletes test-video items. Never use real accounts. Use a disposable account and local API, database, and object storage per [DEVELOPMENT.md](DEVELOPMENT.md#sync-end-to-end-tests).
+
+## API compatibility
+
+`/api/textutils/chat/` and `/api/videos/chat/` call the same Django view. Both emit `data: Something went wrong` on a provider exception, while the client detects only `Error:` frames. This is a compatibility mismatch. The planned streaming fix covers error framing and accounting. Test successful streams, interrupted streams, and this failure against the candidate backend and supported extension builds. Preserve old aliases and wire formats through rollout and rollback. A support window based on measured client adoption remains a proposal. Confirm adoption in Chrome Web Store reporting before retiring compatibility.
+
+## Review ownership
+
+Proposed reviewer assignments use repository admins. Confirm them before requiring reviews.
+
+| Area | Suggested reviewer | Test path |
+| --- | --- | --- |
+| Auth and token storage | anaswaleedtahir | `src/core/auth`, related `*.test.ts`, manual sign-in check |
+| IndexedDB and migration | zubayr-ahmad | `src/core/storage`, `e2e/storage.spec.ts`, `e2e/migration.spec.ts` |
+| Background sync | zubayr-ahmad | `src/background/sync`, `e2e/sync.spec.ts` with disposable services |
+| Hooks and Actions | anaswaleedtahir | prek checks and GitHub workflow review |
+
+## Release and recovery
+
+Load `dist/` unpacked in `chrome://extensions` and reload after builds. The README links to the Web Store listing. Confirm publisher, release procedure, artifact provenance, and rollout controls. Record SHA, version, and artifact. For faulty releases, halt distribution where possible and prepare a corrected higher-version package. Preserve compatibility for installed clients and verify auth, storage, sync, and chat. Confirm the last known-good artifact and rehearse recovery with the publisher.

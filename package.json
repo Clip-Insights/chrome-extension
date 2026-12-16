@@ -1,5 +1,6 @@
 {
   "name": "clip-insights-ext",
+  "packageManager": "npm@10.9.9",
   "version": "4.1.0",
   "description": "Clip Insights: capture video screenshots, timestamped notes, AI summaries, key points, and chat across learning platforms.",
   "type": "module",
