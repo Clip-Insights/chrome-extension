@@ -72,7 +72,7 @@ function responseFromFixture(fileName: string): Response {
   });
 }
 
-function renderUseChat(): UseChat {
+function RenderUseChat(): UseChat {
   cursor = 0;
   return useChat();
 }
@@ -102,8 +102,8 @@ describe('useChat against pinned contracts/chat/v1 fixtures', () => {
   it('marks a valid completed stream as complete with no error', async () => {
     vi.stubGlobal('fetch', async () => responseFromFixture('success.sse'));
 
-    await renderUseChat().send('Explain');
-    const state = renderUseChat();
+    await RenderUseChat().send('Explain');
+    const state = RenderUseChat();
 
     expect(state.sending).toBe(false);
     expect(state.messages).toEqual([
@@ -118,8 +118,8 @@ describe('useChat against pinned contracts/chat/v1 fixtures', () => {
   it('keeps quoted error phrases as normal completed answer text', async () => {
     vi.stubGlobal('fetch', async () => responseFromFixture('quoted_error_phrase.sse'));
 
-    await renderUseChat().send('Quote the error');
-    const state = renderUseChat();
+    await RenderUseChat().send('Quote the error');
+    const state = RenderUseChat();
 
     expect(state.messages[1]).toEqual({
       role: 'bot',
@@ -134,8 +134,8 @@ describe('useChat against pinned contracts/chat/v1 fixtures', () => {
     async (fixture) => {
       vi.stubGlobal('fetch', async () => responseFromFixture(fixture));
 
-      await renderUseChat().send('Explain');
-      const state = renderUseChat();
+      await RenderUseChat().send('Explain');
+      const state = RenderUseChat();
 
       expect(state.messages[1]).toEqual({
         role: 'bot',
@@ -154,8 +154,8 @@ describe('useChat against pinned contracts/chat/v1 fixtures', () => {
     async (fixture) => {
       vi.stubGlobal('fetch', async () => responseFromFixture(fixture));
 
-      await renderUseChat().send('Explain');
-      const state = renderUseChat();
+      await RenderUseChat().send('Explain');
+      const state = RenderUseChat();
 
       expect(state.messages[1]).toEqual({
         role: 'bot',
@@ -171,8 +171,8 @@ describe('useChat against pinned contracts/chat/v1 fixtures', () => {
   it('marks unexpected EOF as interrupted, preserves partial text, and reconciles usage', async () => {
     vi.stubGlobal('fetch', async () => responseFromFixture('truncated_eof.sse'));
 
-    await renderUseChat().send('Explain');
-    const state = renderUseChat();
+    await RenderUseChat().send('Explain');
+    const state = RenderUseChat();
 
     expect(state.messages[1]).toEqual({
       role: 'bot',
