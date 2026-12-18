@@ -24,6 +24,22 @@ files = '\.(ts|tsx)$|^tsconfig\.json$'
 pass_filenames = false
 
 [[repos.hooks]]
+id = "lint"
+name = "lint"
+language = "system"
+entry = "npm run lint"
+files = '\.(ts|tsx)$|^eslint\.config\.js$|^tsconfig\.json$'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "boundaries"
+name = "module boundaries"
+language = "system"
+entry = "node scripts/check-boundaries.mjs"
+files = '^src/.*\.(ts|tsx)$|^scripts/check-boundaries\.mjs$'
+pass_filenames = false
+
+[[repos.hooks]]
 id = "verify"
 name = "Full verification"
 language = "system"
