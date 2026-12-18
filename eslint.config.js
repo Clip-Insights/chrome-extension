@@ -128,16 +128,21 @@ export default [
   },
   ...featureIsolationConfigs,
   {
-    name: 'clipinsights/auth-token-storage',
-    files: ['src/core/auth/**/*.{ts,tsx}'],
-    ignores: ['src/core/auth/tokenStore.ts', 'src/core/auth/**/*.test.ts'],
+    name: 'clipinsights/web-storage-boundary',
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/core/auth/tokenStore.ts', 'src/**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-globals': [
         'error',
         {
           name: 'localStorage',
           message:
-            'Do not access page-readable localStorage in src/core/auth/**. Use src/core/auth/tokenStore.ts (chrome.storage.local).',
+            'Do not access page-readable localStorage anywhere in src/**. Use chrome.storage.local (and src/core/auth/tokenStore.ts for tokens).',
+        },
+        {
+          name: 'sessionStorage',
+          message:
+            'Do not access page-readable sessionStorage anywhere in src/**. Use chrome.storage.local or chrome.storage.session.',
         },
       ],
       'no-restricted-properties': [
@@ -146,19 +151,37 @@ export default [
           object: 'window',
           property: 'localStorage',
           message:
-            'Do not access page-readable localStorage in src/core/auth/**. Use src/core/auth/tokenStore.ts (chrome.storage.local).',
+            'Do not access page-readable localStorage anywhere in src/**. Use chrome.storage.local.',
         },
         {
           object: 'globalThis',
           property: 'localStorage',
           message:
-            'Do not access page-readable localStorage in src/core/auth/**. Use src/core/auth/tokenStore.ts (chrome.storage.local).',
+            'Do not access page-readable localStorage anywhere in src/**. Use chrome.storage.local.',
         },
         {
           object: 'self',
           property: 'localStorage',
           message:
-            'Do not access page-readable localStorage in src/core/auth/**. Use src/core/auth/tokenStore.ts (chrome.storage.local).',
+            'Do not access page-readable localStorage anywhere in src/**. Use chrome.storage.local.',
+        },
+        {
+          object: 'window',
+          property: 'sessionStorage',
+          message:
+            'Do not access page-readable sessionStorage anywhere in src/**. Use chrome.storage.local or chrome.storage.session.',
+        },
+        {
+          object: 'globalThis',
+          property: 'sessionStorage',
+          message:
+            'Do not access page-readable sessionStorage anywhere in src/**. Use chrome.storage.local or chrome.storage.session.',
+        },
+        {
+          object: 'self',
+          property: 'sessionStorage',
+          message:
+            'Do not access page-readable sessionStorage anywhere in src/**. Use chrome.storage.local or chrome.storage.session.',
         },
       ],
     },
@@ -167,6 +190,13 @@ export default [
     name: 'clipinsights/auth-token-store-no-write-localstorage',
     files: ['src/core/auth/tokenStore.ts'],
     rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'sessionStorage',
+          message: 'Do not access page-readable sessionStorage in tokenStore.ts.',
+        },
+      ],
       'no-restricted-properties': [
         'error',
         {
@@ -174,6 +204,21 @@ export default [
           property: 'setItem',
           message:
             'tokenStore.ts may only migrate and remove legacy localStorage tokens; never write tokens to localStorage.',
+        },
+        {
+          object: 'window',
+          property: 'sessionStorage',
+          message: 'Do not access page-readable sessionStorage in tokenStore.ts.',
+        },
+        {
+          object: 'globalThis',
+          property: 'sessionStorage',
+          message: 'Do not access page-readable sessionStorage in tokenStore.ts.',
+        },
+        {
+          object: 'self',
+          property: 'sessionStorage',
+          message: 'Do not access page-readable sessionStorage in tokenStore.ts.',
         },
       ],
     },

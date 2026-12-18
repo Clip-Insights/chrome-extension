@@ -179,6 +179,48 @@ describe('extension architecture boundaries (resolved-path AST checker)', () => 
       );
       expect(migrationWrite).toHaveLength(1);
       expect(migrationWrite[0].rule).toBe('auth-token-storage-boundary');
+
+      const sessionInTokenStore = checkSourceBoundaries(
+        'src/core/auth/tokenStore.ts',
+        `export function bad() { sessionStorage.setItem('access', 'secret'); }\n`,
+      );
+      expect(sessionInTokenStore).toHaveLength(1);
+      expect(sessionInTokenStore[0].rule).toBe('auth-token-storage-boundary');
+    });
+
+    it('rejects localStorage and sessionStorage across features and background modules', () => {
+      for (const [file, code] of [
+        ['src/features/auth/useAuth.ts', `export function bad() { localStorage.setItem('access', 'tok'); }\n`],
+        ['src/background/googleAuth.ts', `export function bad() { localStorage.setItem('access', 'tok'); }\n`],
+        ['src/core/auth/session.ts', `export function bad() { sessionStorage.setItem('access', 'tok'); }\n`],
+      ] as const) {
+        const violations = checkSourceBoundaries(file, code);
+        expect(violations, file).toHaveLength(1);
+        expect(violations[0].rule).toBe('auth-token-storage-boundary');
+      }
+    });
+
+    it('rejects ImportTypeNode, import.meta.glob, and non-literal dynamic imports across boundaries', () => {
+      const importType = checkSourceBoundaries(
+        'src/features/chat/ChatView.tsx',
+        `export type Leak = import('@/features/timeline/useTimeline').Foo;\n`,
+      );
+      expect(importType).toHaveLength(1);
+      expect(importType[0].rule).toBe('feature-slice-isolation');
+
+      const globImport = checkSourceBoundaries(
+        'src/features/chat/ChatView.tsx',
+        `export const mods = import.meta.glob('../timeline/*.ts');\n`,
+      );
+      expect(globImport).toHaveLength(1);
+      expect(globImport[0].rule).toBe('feature-slice-isolation');
+
+      const nonLiteral = checkSourceBoundaries(
+        'src/features/chat/ChatView.tsx',
+        `export const load = (name: string) => import(\`../\${name}/index.ts\`);\n`,
+      );
+      expect(nonLiteral).toHaveLength(1);
+      expect(nonLiteral[0].rule).toBe('feature-slice-isolation');
     });
   });
 });
@@ -246,12 +288,16 @@ describe('ESLint typed and boundary rules (programmatic API)', () => {
     }
   });
 
-  it('rejects direct localStorage access in src/core/auth/session.ts via ESLint', async () => {
-    const messages = await lintSnippet(
-      'src/core/auth/session.ts',
-      `export function readLeak(): string | null { return localStorage.getItem('access'); }\n`,
-    );
-    expect(messages.some((m) => m.ruleId === 'no-restricted-globals')).toBe(true);
+  it('rejects direct localStorage and sessionStorage access across src/** via ESLint', async () => {
+    for (const [file, code] of [
+      ['src/core/auth/session.ts', `export function readLeak(): string | null { return localStorage.getItem('access'); }\n`],
+      ['src/core/auth/session.ts', `export function sessLeak(): void { sessionStorage.setItem('access', 'x'); }\n`],
+      ['src/features/chat/ChatView.tsx', `export function featLeak(): void { localStorage.setItem('access', 'x'); }\n`],
+      ['src/background/googleAuth.ts', `export function bgLeak(): void { localStorage.setItem('access', 'x'); }\n`],
+    ] as const) {
+      const messages = await lintSnippet(file, code);
+      expect(messages.some((m) => m.ruleId === 'no-restricted-globals'), file).toBe(true);
+    }
   });
 
   it('rejects missing React Hook effect dependencies via ESLint', async () => {

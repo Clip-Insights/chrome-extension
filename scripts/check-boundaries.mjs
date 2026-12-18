@@ -45,7 +45,21 @@ function isStringLiteralLike(node) {
   return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
 }
 
-/** Extract static imports, re-exports, and dynamic string-literal imports from TS/TSX source. */
+function isImportMetaGlob(expr) {
+  return (
+    ts.isPropertyAccessExpression(expr) &&
+    expr.name.text === 'glob' &&
+    ts.isMetaProperty(expr.expression) &&
+    expr.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+    expr.expression.name.text === 'meta'
+  );
+}
+
+/**
+ * Extract static imports, re-exports, type imports (`import('...').Foo`),
+ * `import.meta.glob(...)`, and dynamic imports from TS/TSX source.
+ * Non-literal dynamic imports are returned with `dynamicNonLiteral: true`.
+ */
 export function extractImports(sourceText, filePath = 'probe.tsx') {
   const scriptKind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
@@ -60,6 +74,13 @@ export function extractImports(sourceText, filePath = 'probe.tsx') {
       const pos = getLineCol(sourceFile, node.moduleSpecifier);
       imports.push({ specifier: node.moduleSpecifier.text, ...pos });
     } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      isStringLiteralLike(node.argument.literal)
+    ) {
+      const pos = getLineCol(sourceFile, node.argument.literal);
+      imports.push({ specifier: node.argument.literal.text, ...pos });
+    } else if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference) &&
       node.moduleReference.expression &&
@@ -67,15 +88,29 @@ export function extractImports(sourceText, filePath = 'probe.tsx') {
     ) {
       const pos = getLineCol(sourceFile, node.moduleReference.expression);
       imports.push({ specifier: node.moduleReference.expression.text, ...pos });
-    } else if (
-      ts.isCallExpression(node) &&
-      node.arguments.length >= 1 &&
-      isStringLiteralLike(node.arguments[0]) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
-    ) {
-      const pos = getLineCol(sourceFile, node.arguments[0]);
-      imports.push({ specifier: node.arguments[0].text, ...pos });
+    } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
+      const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
+      if (isDynamicImport || isRequire) {
+        const arg = node.arguments[0];
+        const pos = getLineCol(sourceFile, arg);
+        if (isStringLiteralLike(arg)) {
+          imports.push({ specifier: arg.text, ...pos });
+        } else if (isDynamicImport) {
+          imports.push({ specifier: null, dynamicNonLiteral: true, ...pos });
+        }
+      } else if (isImportMetaGlob(node.expression)) {
+        const arg = node.arguments[0];
+        const candidates = ts.isArrayLiteralExpression(arg) ? arg.elements : [arg];
+        for (const item of candidates) {
+          const pos = getLineCol(sourceFile, item);
+          if (isStringLiteralLike(item)) {
+            imports.push({ specifier: item.text.replace(/^!/, ''), ...pos });
+          } else {
+            imports.push({ specifier: null, dynamicNonLiteral: true, ...pos });
+          }
+        }
+      }
     }
     ts.forEachChild(node, visit);
   }
@@ -84,8 +119,8 @@ export function extractImports(sourceText, filePath = 'probe.tsx') {
   return imports;
 }
 
-function isLocalStorageAccessExpr(node) {
-  if (ts.isIdentifier(node) && node.text === 'localStorage') {
+function isWebStorageAccessExpr(node, storageName) {
+  if (ts.isIdentifier(node) && node.text === storageName) {
     const parent = node.parent;
     if (!parent) return true;
     if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
@@ -98,7 +133,7 @@ function isLocalStorageAccessExpr(node) {
   }
   if (
     ts.isPropertyAccessExpression(node) &&
-    node.name.text === 'localStorage' &&
+    node.name.text === storageName &&
     ts.isIdentifier(node.expression) &&
     GLOBAL_RECEIVERS.has(node.expression.text)
   ) {
@@ -110,7 +145,7 @@ function isLocalStorageAccessExpr(node) {
     GLOBAL_RECEIVERS.has(node.expression.text) &&
     node.argumentExpression &&
     isStringLiteralLike(node.argumentExpression) &&
-    node.argumentExpression.text === 'localStorage'
+    node.argumentExpression.text === storageName
   ) {
     return true;
   }
@@ -121,7 +156,7 @@ function isLocalStorageSetItemExpr(node) {
   if (
     ts.isPropertyAccessExpression(node) &&
     node.name.text === 'setItem' &&
-    isLocalStorageAccessExpr(node.expression)
+    isWebStorageAccessExpr(node.expression, 'localStorage')
   ) {
     return true;
   }
@@ -130,7 +165,7 @@ function isLocalStorageSetItemExpr(node) {
     node.argumentExpression &&
     isStringLiteralLike(node.argumentExpression) &&
     node.argumentExpression.text === 'setItem' &&
-    isLocalStorageAccessExpr(node.expression)
+    isWebStorageAccessExpr(node.expression, 'localStorage')
   ) {
     return true;
   }
@@ -157,6 +192,19 @@ export function checkSourceBoundaries(filePath, sourceText) {
   const importerFeature = featureMatch ? featureMatch[1] : null;
 
   for (const imp of imports) {
+    if (imp.dynamicNonLiteral) {
+      if (isCore || importerFeature) {
+        violations.push({
+          rule: isCore ? 'core-layer-isolation' : 'feature-slice-isolation',
+          file: relFile,
+          line: imp.line,
+          column: imp.column,
+          message: `Non-literal dynamic import/glob is disallowed in ${isCore ? 'src/core/**' : 'src/features/**'} because it cannot be statically verified against module boundaries.`,
+        });
+      }
+      continue;
+    }
+
     const resolvedTarget = resolveImportTarget(relFile, imp.specifier);
     if (!resolvedTarget) continue;
 
@@ -206,13 +254,24 @@ export function checkSourceBoundaries(filePath, sourceText) {
     }
   }
 
-  // Approved token storage boundary in src/core/auth/**.
-  if (relFile.startsWith('src/core/auth/') && !relFile.endsWith('.test.ts')) {
+  // Approved token/web-storage boundary across all of src/** (excluding tests).
+  if (relFile.startsWith('src/') && !/\.test\.[cm]?[jt]sx?$/.test(relFile)) {
     const scriptKind = relFile.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
     const sourceFile = ts.createSourceFile(relFile, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
     const isApprovedMigrationFile = APPROVED_LOCAL_STORAGE_MIGRATION_FILES.has(relFile);
 
-    function visitAuth(node) {
+    function visitStorage(node) {
+      if (isWebStorageAccessExpr(node, 'sessionStorage')) {
+        const pos = getLineCol(sourceFile, node);
+        violations.push({
+          rule: 'auth-token-storage-boundary',
+          file: relFile,
+          line: pos.line,
+          column: pos.column,
+          message: `Direct sessionStorage access is disallowed in src/**. Use chrome.storage.local or chrome.storage.session.`,
+        });
+        return;
+      }
       if (isApprovedMigrationFile) {
         if (isLocalStorageSetItemExpr(node)) {
           const pos = getLineCol(sourceFile, node);
@@ -225,21 +284,21 @@ export function checkSourceBoundaries(filePath, sourceText) {
           });
           return;
         }
-      } else if (isLocalStorageAccessExpr(node)) {
+      } else if (isWebStorageAccessExpr(node, 'localStorage')) {
         const pos = getLineCol(sourceFile, node);
         violations.push({
           rule: 'auth-token-storage-boundary',
           file: relFile,
           line: pos.line,
           column: pos.column,
-          message: `Direct localStorage access is disallowed in src/core/auth/**. Store tokens through src/core/auth/tokenStore.ts (chrome.storage.local).`,
+          message: `Direct localStorage access is disallowed in src/**. Store tokens through src/core/auth/tokenStore.ts (chrome.storage.local).`,
         });
         return;
       }
-      ts.forEachChild(node, visitAuth);
+      ts.forEachChild(node, visitStorage);
     }
 
-    visitAuth(sourceFile);
+    visitStorage(sourceFile);
   }
 
   return violations;
