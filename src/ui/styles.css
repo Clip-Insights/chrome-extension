@@ -1103,6 +1103,23 @@
   border-bottom-left-radius: 4px;
 }
 
+.clipinsights__message.clipinsights__message--error,
+.clipinsights__message.clipinsights__message--interrupted {
+  border: 1px solid color-mix(in srgb, var(--ci-danger) 35%, transparent);
+}
+
+.clipinsights__messageError {
+  color: var(--ci-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.clipinsights__message--interrupted .clipinsights__messageError {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ci-line);
+}
+
 /* Answers with wide markdown (tables, code) get the full row so the content
  * scrolls inside its block instead of being squeezed. */
 .clipinsights__message.clipinsights__bot:has(table),

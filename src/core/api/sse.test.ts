@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeSseToken, splitSseEvents } from './sse';
+import { decodeSseToken, parseSseError, splitSseEvents } from './sse';
 
 describe('splitSseEvents', () => {
   it('returns complete events and keeps the partial tail', () => {
@@ -32,5 +32,23 @@ describe('decodeSseToken', () => {
 
   it('passes malformed JSON-looking payloads through unchanged', () => {
     expect(decodeSseToken('"unterminated')).toBe('"unterminated');
+  });
+});
+
+describe('parseSseError', () => {
+  it('recognizes Error:-prefixed raw error frames', () => {
+    expect(parseSseError('Error: Something went wrong')).toBe('Something went wrong');
+    expect(parseSseError('Error: unavailable')).toBe('unavailable');
+    expect(parseSseError('Error:')).toBe('Something went wrong');
+  });
+
+  it('recognizes the legacy unquoted error frame', () => {
+    expect(parseSseError('Something went wrong')).toBe('Something went wrong');
+  });
+
+  it('never classifies JSON-quoted model text as an error', () => {
+    expect(parseSseError('"Something went wrong"')).toBeNull();
+    expect(parseSseError('"Error: Something went wrong"')).toBeNull();
+    expect(parseSseError('"Hi"')).toBeNull();
   });
 });
