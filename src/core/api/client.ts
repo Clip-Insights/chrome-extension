@@ -1,6 +1,6 @@
 import { formatResetTime } from '@/core/time';
 import { API_URL } from './env';
-import { decodeSseToken, splitSseEvents } from './sse';
+import { decodeSseToken, parseSseError, splitSseEvents } from './sse';
 
 /** Token budget used to slice long transcripts before sending to the AI. */
 export interface TokenLimit {
@@ -247,12 +247,15 @@ export async function uploadPdf(blob: Blob, fileName: string, accessToken: strin
 export interface ChatStreamHandlers {
   onToken: (token: string) => void;
   onError?: (message: string) => void;
+  onComplete?: () => void;
 }
 
 /**
  * Stream an AI chat response. The backend emits SSE-style `data: <token>` lines,
- * terminated by `[DONE]`; `Error:`-prefixed payloads carry errors.
- * Resolves `true` when at least one token was received.
+ * terminated by `[DONE]`; raw `Error:`-prefixed payloads and legacy unquoted
+ * `Something went wrong` frames carry errors.
+ * Resolves `true` only when `[DONE]` is received cleanly; resolves `false` on
+ * stream error or unexpected EOF. `onComplete` and `onError` are mutually exclusive.
  * Throws ApiAuthError / ApiLimitError for 401 / 429 before the stream starts.
  */
 export async function streamChat(
@@ -279,27 +282,48 @@ export async function streamChat(
   // Events can straddle network reads, so buffer until a full `\n\n` boundary.
   let buffer = '';
 
+  const processEvents = (events: string[]): 'done' | 'error' | 'continue' => {
+    for (const event of events) {
+      if (!event.startsWith('data: ')) continue;
+      const content = event.slice('data: '.length);
+
+      if (content === '[DONE]') {
+        handlers.onComplete?.();
+        return 'done';
+      }
+      const errorMessage = parseSseError(content);
+      if (errorMessage !== null) {
+        handlers.onError?.(errorMessage);
+        return 'error';
+      }
+      handlers.onToken(decodeSseToken(content));
+      received = true;
+    }
+    return 'continue';
+  };
+
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) {
+      buffer += decoder.decode();
+      const { events } = splitSseEvents(buffer);
+      const outcome = processEvents(events);
+      if (outcome === 'done') return true;
+      if (outcome === 'error') return false;
+      handlers.onError?.(
+        received
+          ? 'Connection interrupted before the answer finished.'
+          : 'Connection closed before a response was received.',
+      );
+      return false;
+    }
 
     buffer += decoder.decode(value, { stream: true });
     const { events, rest } = splitSseEvents(buffer);
     buffer = rest;
 
-    for (const event of events) {
-      if (!event.startsWith('data: ')) continue;
-      const content = event.slice('data: '.length);
-
-      if (content === '[DONE]') return true;
-      if (content.startsWith('Error:')) {
-        handlers.onError?.(content);
-        continue;
-      }
-      handlers.onToken(decodeSseToken(content));
-      received = true;
-    }
+    const outcome = processEvents(events);
+    if (outcome === 'done') return true;
+    if (outcome === 'error') return false;
   }
-
-  return received;
 }

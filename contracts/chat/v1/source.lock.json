@@ -1,0 +1,16 @@
+{
+  "source_repository": "Clip-Insights/backend",
+  "source_revision": "dcd5cf2767336b875b1bec03b38ecd89a0ffc8b4",
+  "source_path": "contracts/chat/v1",
+  "manifest_sha256": "1c9e2b2481bb8b4f5cafdfccdca53f901efee72579c6fe6020c583fa93f78850",
+  "files": {
+    "success.sse": "c5822041b23a7954204798e6fcd3343b729906cc050bfa27dc578e6860f8e89d",
+    "quoted_error_phrase.sse": "e457749fe23b6fd3b22a6d530d7942975dee67e221e4b8a083b695e51a70e381",
+    "legacy_error_before_token.sse": "0b18a69d31d3b7d0ed859a970a0148670196300f31672f03617fd16bb485171f",
+    "legacy_error_after_token.sse": "ee199d095a14b458f2182279cba2017a71206342b21cd9c55017c6f33def88e1",
+    "error_before_token.sse": "3fa98ba66bbf66f26f665781e013492b914b55740bdccf005f8b08d1ae97b70e",
+    "error_after_token.sse": "50be973d30f02bfe3e7bf1e77f73c8a3c53c119e223b6b9fc2a00f53dd97c4e9",
+    "truncated_eof.sse": "f009c99087616518f5ea762bc519c7aec5aa4ccab364407ff4325523d5713b20",
+    "utf8_literal_tokens.sse": "a386ec7ce6f85a968a011d8b7d46e2694e092192eada0c0f66aa4703066f85ed"
+  }
+}

@@ -16,9 +16,13 @@ const CHAT_MEMORY_ENABLED = true;
 // Carry the last 3 prior messages as conversation history (matches the backend window).
 const CHAT_MEMORY_WINDOW_SIZE = 3;
 
+export type ChatMessageStatus = 'streaming' | 'complete' | 'error' | 'interrupted';
+
 export interface UiMessage {
   role: 'user' | 'bot';
   content: string;
+  status?: ChatMessageStatus;
+  error?: string;
 }
 
 export interface UseChat {
@@ -32,10 +36,46 @@ export interface UseChat {
   reset: () => void;
 }
 
-function buildHistory(messages: UiMessage[]): ChatMessage[] {
+export function buildHistory(messages: UiMessage[]): ChatMessage[] {
   return messages
+    .filter((m) => m.status !== 'error' && m.status !== 'interrupted')
     .slice(-CHAT_MEMORY_WINDOW_SIZE)
     .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }));
+}
+
+export function appendBotToken(messages: UiMessage[], token: string): UiMessage[] {
+  const next = [...messages];
+  const last = next[next.length - 1];
+  if (last && last.role === 'bot' && last.status !== 'error' && last.status !== 'interrupted') {
+    next[next.length - 1] = { ...last, content: last.content + token };
+  }
+  return next;
+}
+
+export function completeBotMessage(messages: UiMessage[]): UiMessage[] {
+  const next = [...messages];
+  const last = next[next.length - 1];
+  if (last && last.role === 'bot' && last.status !== 'error' && last.status !== 'interrupted') {
+    next[next.length - 1] = { ...last, status: 'complete' };
+  }
+  return next;
+}
+
+export function failBotMessage(messages: UiMessage[], errorMessage: string): UiMessage[] {
+  const next = [...messages];
+  const last = next[next.length - 1];
+  if (last && last.role === 'bot') {
+    // Never append error text into the answer body: preserve any partial tokens
+    // separately under an interrupted state, or mark an empty bubble as an error.
+    next[next.length - 1] = {
+      ...last,
+      status: last.content.length > 0 ? 'interrupted' : 'error',
+      error: errorMessage,
+    };
+    return next;
+  }
+  next.push({ role: 'bot', content: '', status: 'error', error: errorMessage });
+  return next;
 }
 
 function contextLabel(lastTagTime: number): string {
@@ -50,14 +90,6 @@ export function useChat(): UseChat {
   const [contextText, setContextText] = useState('Analyzing video...');
   const [contextState, setContextState] = useState<ContextState>('normal');
   const [sending, setSending] = useState(false);
-
-  const updateLastBot = (transform: (content: string) => string) =>
-    setMessages((prev) => {
-      const next = [...prev];
-      const last = next[next.length - 1];
-      if (last && last.role === 'bot') next[next.length - 1] = { ...last, content: transform(last.content) };
-      return next;
-    });
 
   const refreshRemaining = useCallback(async () => {
     const info = await getPlanInfo();
@@ -129,7 +161,7 @@ export function useChat(): UseChat {
         setContextText(contextLabel(sliced.lastTagTime));
         setContextState('normal');
 
-        setMessages([...withUser, { role: 'bot', content: '' }]);
+        setMessages([...withUser, { role: 'bot', content: '', status: 'streaming' }]);
         await streamChat(
           {
             youtube_url: ctx.contentUrl,
@@ -140,17 +172,22 @@ export function useChat(): UseChat {
             chat_history: CHAT_MEMORY_ENABLED ? buildHistory(messages) : [],
           },
           {
-            onToken: (token) => updateLastBot((content) => content + token),
-            onError: (msg) => updateLastBot(() => msg),
+            onToken: (token) => setMessages((prev) => appendBotToken(prev, token)),
+            onComplete: () => setMessages((prev) => completeBotMessage(prev)),
+            onError: (msg) => {
+              setMessages((prev) => failBotMessage(prev, msg));
+              show(msg, 'error');
+            },
           },
           token,
         );
+        // Reconcile usage from the server on both completion and interruption.
         invalidatePlanInfo();
         void refreshRemaining();
       } catch (error) {
         if (error instanceof ApiLimitError) {
           setRemaining(0);
-          setMessages([...withUser, { role: 'bot', content: error.message }]);
+          setMessages([...withUser, { role: 'bot', content: '', status: 'error', error: error.message }]);
           show(error.message, 'error');
           return;
         }
@@ -159,7 +196,9 @@ export function useChat(): UseChat {
           show(SIGNUP_MESSAGE, 'info');
           return;
         }
-        setMessages((prev) => [...prev, { role: 'bot', content: 'Sorry, there was an error. Please try again.' }]);
+        const fallback = 'Sorry, there was an error. Please try again.';
+        setMessages((prev) => failBotMessage(prev, fallback));
+        show(fallback, 'error');
       } finally {
         setSending(false);
       }

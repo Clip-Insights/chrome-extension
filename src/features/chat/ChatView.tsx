@@ -58,11 +58,18 @@ export function ChatView({ chat, onClose }: ChatViewProps) {
       <div id="clipinsights__chatMessages" ref={messagesRef}>
         {chat.messages.map((m, i) => {
           const isLast = i === chat.messages.length - 1;
-          const isStreaming = chat.sending && isLast && m.role === 'bot';
+          const isStreaming = chat.sending && isLast && m.role === 'bot' && m.status !== 'error' && m.status !== 'interrupted';
+          const statusClass =
+            m.status === 'error'
+              ? ' clipinsights__message--error'
+              : m.status === 'interrupted'
+                ? ' clipinsights__message--interrupted'
+                : '';
           return (
             <div
               key={i}
-              className={`clipinsights__message ${m.role === 'user' ? 'clipinsights__user' : 'clipinsights__bot'}`}
+              className={`clipinsights__message ${m.role === 'user' ? 'clipinsights__user' : 'clipinsights__bot'}${statusClass}`}
+              data-status={m.role === 'bot' ? (m.status ?? 'complete') : undefined}
             >
               {isStreaming && m.content === '' ? (
                 <span className="clipinsights__typing" aria-label="Clip Bot is thinking">
@@ -73,9 +80,18 @@ export function ChatView({ chat, onClose }: ChatViewProps) {
               ) : m.role === 'bot' ? (
                 // The AI answers in GitHub-flavoured markdown (bold, lists,
                 // tables, code); render it sanitized instead of as raw text.
+                // Errors stay in a separate alert block so they are never mixed
+                // into the model answer.
                 <>
-                  <div className="clipinsights__md" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                  {m.content !== '' && (
+                    <div className="clipinsights__md" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
+                  )}
                   {isStreaming && <span className="clipinsights__caret" />}
+                  {m.error && (
+                    <div className="clipinsights__messageError" role="alert">
+                      {m.status === 'interrupted' ? `Response interrupted — ${m.error}` : m.error}
+                    </div>
+                  )}
                 </>
               ) : (
                 m.content
