@@ -1,0 +1,10 @@
+# Sourced by bootstrap and verify from the repository root.
+require_version() {
+  if [[ "$2" != "$3" ]]; then
+    echo "Expected $1 $2, found ${3:-nothing}. Select the pinned tools and rerun ./scripts/bootstrap." >&2
+    exit 2
+  fi
+}
+require_version Node "v$(cat .nvmrc)" "$(node --version 2>/dev/null || true)"
+require_version npm "$(node -p "require('./package.json').packageManager.split('@')[1]")" "$(npm --version 2>/dev/null || true)"
+require_version prek "prek $(awk '$1 == "prek" {print $2}' .tool-versions)" "$(prek --version 2>/dev/null || true)"

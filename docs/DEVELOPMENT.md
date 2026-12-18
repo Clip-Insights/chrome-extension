@@ -40,11 +40,14 @@ Then load the extension once (HMR updates it live afterward):
 ## Build
 
 ```bash
-npm run build      # tsc --noEmit && vite build  -> dist/
+npm run build      # tsc --noEmit && vite build  -> dist/ (requires VITE_API_URL and VITE_TOKEN_SECRET)
 npm run typecheck  # types only
 npm run test       # vitest (pure core logic)
 npm run test:e2e   # build, then Playwright against real YouTube (see below)
+./scripts/verify   # offline verification: fast (typecheck + hooks), test, build + artifact check
 ```
+
+Use `./scripts/verify --fast` for quick typecheck/hook checks or `./scripts/verify --only build` to run the isolated production build and manifest/artifact verification (`scripts/verify-artifact.mjs`, which enforces MV3, packaged entries/assets, and exact permission/match lists).
 
 Load the production build by pointing **Load unpacked** at `dist/`. After every rebuild, click **Reload** on the extension in `chrome://extensions` — Chrome otherwise serves a stale build (the usual cause of "old icons/styles still showing").
 

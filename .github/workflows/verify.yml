@@ -1,0 +1,67 @@
+name: Verify
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  extension-verify:
+    name: extension-verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install prek
+        run: |
+          PREK_VERSION=$(awk '$1 == "prek" { print $2; exit }' .tool-versions)
+          test -n "$PREK_VERSION"
+          pipx install "prek==${PREK_VERSION}"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Print toolchain and revision
+        run: |
+          echo "sha=$(git rev-parse HEAD)"
+          echo "node=$(node -v)"
+          echo "npm=$(npm -v)"
+          echo "prek=$(prek --version)"
+
+      - name: Bootstrap
+        run: ./scripts/bootstrap --no-hooks
+
+      - name: Verify
+        id: verify
+        run: ./scripts/verify
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Verification Summary"
+            echo "- **SHA:** \`$(git rev-parse HEAD)\`"
+            echo "- **Node:** \`$(node -v 2>/dev/null || echo 'unavailable')\`"
+            echo "- **npm:** \`$(npm -v 2>/dev/null || echo 'unavailable')\`"
+            echo "- **prek:** \`$(prek --version 2>/dev/null || echo 'unavailable')\`"
+            echo "- **Result:** \`${{ steps.verify.outcome }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

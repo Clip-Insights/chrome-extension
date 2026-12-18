@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+group=${1:-}
+unset VITE_API_URL VITE_WEB_APP_URL VITE_TOKEN_SECRET VITE_GOOGLE_EXTENSION_CLIENT_ID
+export VITE_API_URL=https://api.invalid
+export VITE_WEB_APP_URL=https://app.invalid
+export VITE_TOKEN_SECRET=synthetic-validation-only
+export VITE_GOOGLE_EXTENSION_CLIENT_ID=synthetic-validation-only.apps.invalid
+unset NODE_OPTIONS
+
+build_dir=""
+cleanup() {
+  if [[ -n "$build_dir" ]]; then
+    rm -rf "$build_dir"
+  fi
+}
+trap cleanup EXIT
+
+run_build() {
+  build_dir=$(mktemp -d)
+  CI_EXTENSION_BUILD_DIR="$build_dir" npm run build
+  node scripts/verify-artifact.mjs "$build_dir"
+  node --test scripts/verify-artifact.test.mjs
+}
+
+case "$group" in
+  fast) npm run typecheck ;;
+  test) npm test ;;
+  build) run_build ;;
+  all) npm run typecheck && npm test && run_build ;;
+  *) echo 'usage: scripts/check fast|test|build|all' >&2; exit 2 ;;
+esac

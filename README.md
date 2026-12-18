@@ -30,7 +30,7 @@ The panel uses a Shadow DOM to isolate its appearance from YouTube. A platform a
 
 ## Run locally
 
-Use Node.js 22.12 or later. Follow the [development guide](./docs/DEVELOPMENT.md) to configure the backend connection and sign-in.
+Use Node.js 22.24.0 with npm 10.9.9. Follow the [development guide](./docs/DEVELOPMENT.md) to configure the backend connection and sign-in.
 
 ```bash
 npm ci
@@ -44,7 +44,7 @@ Load `dist/` as an unpacked extension at `chrome://extensions`. Run `npm test` f
 Git hooks run these checks on your machine through [prek](https://prek.j178.dev). There is no cloud CI.
 
 ```bash
-uv tool install prek   # once per machine
+uv tool install prek==0.6.1   # once per machine
 prek install           # once per clone
 ```
 
@@ -60,5 +60,7 @@ Run `npm ci` first, since the hooks use the repo's own packages.
 ## Explore further
 
 [Detailed architecture](./ARCHITECTURE.md) · [Release notes](./docs/releases/README.md) · [Permissions and data flow](./docs/policies.md) · [Contributing](./AGENTS.md)
+
+[Validation runbook](./docs/VALIDATION.md) covers the inspected baseline, reproducible checks, compatibility, ownership, and release recovery.
 
 Part of [Clip Insights](https://github.com/Clip-Insights): [backend](https://github.com/Clip-Insights/backend) · [web app](https://github.com/Clip-Insights/web-app) · [public website](https://github.com/Clip-Insights/main-site).
