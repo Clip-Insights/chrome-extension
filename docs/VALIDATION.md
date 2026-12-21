@@ -69,7 +69,7 @@ Proposed reviewer assignments use repository admins. Confirm them before requiri
 
 ## Release and recovery
 
-Load `dist/` unpacked in `chrome://extensions` and reload after builds. The README links to the Web Store listing. Confirm publisher, release procedure, artifact provenance, and rollout controls. Record SHA, version, and artifact. For faulty releases, halt distribution where possible and prepare a corrected higher-version package. Preserve compatibility for installed clients and verify auth, storage, sync, and chat. Confirm the last known-good artifact and rehearse recovery with the publisher.
+Load `dist/` unpacked in `chrome://extensions` and reload after builds. The README links to the Web Store listing. Confirm publisher, release procedure, artifact provenance, and rollout controls. Record SHA, version, and artifact. For faulty releases, halt distribution where possible and prepare a corrected higher-version package. Preserve compatibility for installed clients and verify auth, storage, sync, and chat. Confirm the last known-good artifact and rehearse recovery with the publisher. [RELEASE.md](RELEASE.md) describes the archive evidence, scheduled live checks and recovery steps (L1, L2).
 
 ## Pull request review
 
