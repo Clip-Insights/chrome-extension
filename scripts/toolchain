@@ -7,4 +7,5 @@ require_version() {
 }
 require_version Node "v$(cat .nvmrc)" "$(node --version 2>/dev/null || true)"
 require_version npm "$(node -p "require('./package.json').packageManager.split('@')[1]")" "$(npm --version 2>/dev/null || true)"
-require_version prek "prek $(awk '$1 == "prek" {print $2}' .tool-versions)" "$(prek --version 2>/dev/null || true)"
+# PyPI builds of prek append "(<commit> <date>)" to --version, so compare the first two words.
+require_version prek "prek $(awk '$1 == "prek" {print $2}' .tool-versions)" "$( (prek --version 2>/dev/null || true) | awk '{print $1, $2}')"
