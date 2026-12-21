@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:chat": "vitest run --config vitest.chat.config.ts",
     "test:watch": "vitest",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "test:e2e:isolated": "./scripts/test-e2e-isolated"
   },
   "dependencies": {
     "dompurify": "^3.4.12",

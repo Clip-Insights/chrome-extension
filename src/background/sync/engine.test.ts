@@ -676,4 +676,106 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
     expect(await readSyncState()).toMatchObject({ mode: 'enabled', owner: 'user-B', cursor: 'cur-B', lastError: null });
     expect(await readAll<NoteRecord>(CLIP_STORE.notes)).toEqual([]);
   });
+
+  it('preserves a pending note settled mid-openContent when content/ returned a pre-push snapshot, while still removing previously synced deleted notes', async () => {
+    await signInAs('user-open-race');
+    await updateSyncState({ mode: 'enabled', owner: 'user-open-race', cursor: 'cur-1' });
+    await putAccess({ ...REF, lastOpenedAt: NOW, evicted: false });
+
+    // A previously synced note that was deleted on another device (absent from server content/).
+    await putDirect<NoteRecord>(CLIP_STORE.notes, {
+      ...REF,
+      clientId: 'deleted-elsewhere-synced',
+      text: 'deleted on another device',
+      videoTimestamp: 5,
+      createdAt: NOW - 10_000,
+      updatedAt: NOW - 10_000,
+      syncStatus: 'synced',
+      deleted: false,
+      lastAccessedAt: NOW - 10_000,
+    });
+    // A pending note currently being pushed by the outbox.
+    const pendingNote = await saveNote(REF, 'pushed while openContent ran', 15);
+    expect(pendingNote.syncStatus).toBe('pending');
+
+    let resolvePushStarted!: () => void;
+    const pushStarted = new Promise<void>((resolve) => {
+      resolvePushStarted = resolve;
+    });
+    let releasePush!: () => void;
+    const pushGate = new Promise<void>((resolve) => {
+      releasePush = resolve;
+    });
+    let resolveContentFetched!: () => void;
+    const contentFetched = new Promise<void>((resolve) => {
+      resolveContentFetched = resolve;
+    });
+
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/api/sync/status/') {
+        return jsonResponse({ mode: 'enabled', plan: 'pro', read_only_since: null, delete_after: null } satisfies StatusResponse);
+      }
+      if (pathname === '/api/sync/push/') {
+        resolvePushStarted();
+        await pushGate;
+        const body = JSON.parse(String(init?.body)) as { items: PushItem[] };
+        const sent = body.items[0] as Extract<PushItem, { type: 'note' }>;
+        return jsonResponse({
+          results: [
+            {
+              type: 'note',
+              client_id: sent.client_id,
+              content_id: sent.content_id,
+              status: 'applied',
+              item: {
+                type: 'note',
+                client_id: sent.client_id,
+                platform: sent.platform,
+                content_id: sent.content_id,
+                text: sent.text,
+                video_timestamp: sent.video_timestamp,
+                created_at: sent.created_at,
+                updated_at: sent.updated_at,
+                deleted: false,
+              } satisfies ServerNote,
+            },
+          ],
+        });
+      }
+      if (pathname === '/api/sync/content/') {
+        // Server has not committed the in-flight push yet and purged the old deleted note.
+        resolveContentFetched();
+        return jsonResponse({ items: [] });
+      }
+      if (pathname === '/api/sync/changes/') {
+        return jsonResponse({ items: [], next_cursor: 'cur-2', has_more: false });
+      }
+      throw new Error(`Unexpected URL: ${pathname}`);
+    });
+
+    const syncPromise = requestSync(true);
+    await pushStarted;
+
+    // While push/ holds the exclusive lock, openContent fetches the pre-push snapshot (`items: []`)
+    // and queues behind the lock.
+    const openPromise = openContent(REF);
+    await contentFetched;
+
+    releasePush();
+    const [openResult] = await Promise.all([openPromise, syncPromise]);
+
+    // `changed: true` because the pre-existing deleted-elsewhere synced note was cleaned up...
+    expect(openResult).toEqual({ changed: true });
+    idbEnv.reopen();
+    // ...while the pending note settled mid-fetch is preserved intact and synced!
+    const notes = await readAll<NoteRecord>(CLIP_STORE.notes);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({
+      clientId: pendingNote.clientId,
+      text: 'pushed while openContent ran',
+      syncStatus: 'synced',
+      deleted: false,
+    });
+  });
 });
