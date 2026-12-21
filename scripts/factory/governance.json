@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "repository": "chrome-extension",
+  "github_repository": "Clip-Insights/chrome-extension",
+  "release_approvers": ["anaswaleedtahir", "zubayr-ahmad"],
+  "verification_contact": "anaswaleedtahir",
+  "required_check": "extension-verify",
+  "targets_status": "establish_after_first_two_weeks",
+  "flake_policy": {
+    "retry_until_green_allowed": false,
+    "preserve_first_attempt_failures": true,
+    "require_owner_repro_expiry_replacement": true
+  },
+  "critical_scenarios": {
+    "Interrupted chat preserves partial text and reconciles usage": [
+      "src/features/chat/useChat.test.ts",
+      "src/core/api/sse.test.ts",
+      "scripts/chat-matrix.test.mjs",
+      "e2e/isolated/extension.spec.ts"
+    ],
+    "Chat and HTTP responses match the pinned backend contracts": [
+      "src/core/api/client.test.ts",
+      "src/core/api/contracts.test.ts"
+    ],
+    "Storage frame refuses ports that fail the nonce handshake": [
+      "src/background/storageNonce.test.ts",
+      "src/core/storage/protocol.test.ts",
+      "e2e/frame.spec.ts"
+    ],
+    "Panel writes reach ClipInsightsDB in the extension origin": [
+      "e2e/storage.spec.ts",
+      "e2e/isolated/extension.spec.ts"
+    ],
+    "Legacy YouTubeNotesDatabase migration stays compatible": [
+      "src/core/storage/legacy/mapping.test.ts",
+      "e2e/migration.spec.ts"
+    ],
+    "Outbox settles only when updatedAt still matches and never loses pending edits": [
+      "src/background/sync/db.test.ts",
+      "src/background/sync/engine.test.ts",
+      "src/background/sync/rules.test.ts"
+    ],
+    "Retention never deletes pending, error or synced records": ["src/core/storage/retention.test.ts"],
+    "Tokens stay out of page-readable storage and expire safely": [
+      "src/core/auth/tokens.test.ts",
+      "src/core/auth/session.test.ts",
+      "src/architecture.test.ts"
+    ],
+    "Plan limits and rolling usage windows": ["src/core/limits/limitService.test.ts"],
+    "Packaged manifest keeps MV3 and the exact permissions": [
+      "src/manifest.test.ts",
+      "scripts/verify-artifact.test.mjs"
+    ],
+    "Release gate refuses unverified SHAs and unqualified archives": ["scripts/release/release.test.mjs"]
+  },
+  "active_exceptions": [],
+  "intermittent_tests": [],
+  "escaped_incidents": [],
+  "runbooks": [
+    "README.md",
+    "AGENTS.md",
+    "docs/DEVELOPMENT.md",
+    "docs/VALIDATION.md",
+    "docs/RELEASE.md",
+    "docs/OPERATIONS.md",
+    ".github/pull_request_template.md",
+    "scripts/factory/README.md",
+    "contracts/http/README.md",
+    "contracts/chat/v1/README.md"
+  ]
+}

@@ -24,10 +24,15 @@ run_build() {
   node --test scripts/verify-artifact.test.mjs
 }
 
+# The same offline factory tests as CI: review rules, governance record and runbook links.
+run_factory_tests() {
+  python3 -B -m unittest discover -s scripts/factory -p 'test_*.py'
+}
+
 case "$group" in
   fast) node scripts/http-contract.mjs && npm run typecheck && npm run lint && node scripts/check-boundaries.mjs ;;
-  test) npm test && node --test scripts/chat-matrix.test.mjs scripts/release/release.test.mjs ;;
+  test) npm test && node --test scripts/chat-matrix.test.mjs scripts/release/release.test.mjs && run_factory_tests ;;
   build) run_build ;;
-  all) node scripts/http-contract.mjs && npm run typecheck && npm run lint && node scripts/check-boundaries.mjs && npm test && node --test scripts/chat-matrix.test.mjs scripts/release/release.test.mjs && run_build ;;
+  all) node scripts/http-contract.mjs && npm run typecheck && npm run lint && node scripts/check-boundaries.mjs && npm test && node --test scripts/chat-matrix.test.mjs scripts/release/release.test.mjs && run_factory_tests && run_build ;;
   *) echo 'usage: scripts/check fast|test|build|all' >&2; exit 2 ;;
 esac

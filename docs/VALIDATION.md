@@ -21,12 +21,15 @@ Bootstrap and run offline verification from the repository root:
 ./scripts/verify             # runs fast, test, and build groups
 ./scripts/verify --fast      # runs fast group only
 ./scripts/verify --only build
+./scripts/test-e2e-isolated  # offline browser tests in headless Chrome (extension-e2e-isolated)
 ```
+
+The [development guide](DEVELOPMENT.md#prerequisites) has the macOS and Linux setup and [common failures](DEVELOPMENT.md#common-failures) with exact messages.
 
 Verification groups (`scripts/check`):
 
-- `fast`: prek builtin hooks (`check-merge-conflict`, `detect-private-key`, `check-added-large-files`) and `npm run typecheck` (`tsc --noEmit`).
-- `test`: `npm test` (`vitest run`).
+- `fast`: prek builtin hooks (`check-merge-conflict`, `detect-private-key`, `check-added-large-files`), the HTTP contract pin (`node scripts/http-contract.mjs`), `npm run typecheck` (`tsc --noEmit`), `npm run lint` and `node scripts/check-boundaries.mjs`.
+- `test`: `npm test` (`vitest run`), `node --test scripts/chat-matrix.test.mjs scripts/release/release.test.mjs`, and the factory tests (`python3 -B -m unittest discover -s scripts/factory -p 'test_*.py'`), which CI also runs in the factory evidence job.
 - `build`: builds into a temporary directory (`CI_EXTENSION_BUILD_DIR`) using synthetic `VITE_*` defaults (release builds fail if `VITE_API_URL` or `VITE_TOKEN_SECRET` are missing), then runs `node scripts/verify-artifact.mjs <dir>` and `node --test scripts/verify-artifact.test.mjs`. The temporary build directory is removed on exit so `git status` is unchanged.
 
 `scripts/verify-artifact.mjs` enforces on the built extension:
@@ -42,7 +45,7 @@ Install hooks with `uv tool install prek==0.6.1` and `prek install` (or `./scrip
 
 ## CI
 
-`.github/workflows/verify.yml` defines the `extension-verify` job on `ubuntu-24.04` (20-minute timeout) triggered on `pull_request` to `main`, `push` to `main`, `merge_group`, and `workflow_dispatch`. It runs `./scripts/bootstrap --no-hooks` and `./scripts/verify` with `permissions: contents: read` and no secrets exposed to PR code.
+`.github/workflows/verify.yml` defines the `extension-verify` job on `ubuntu-24.04` (20-minute timeout) triggered on `pull_request` to `main`, `push` to `main`, `merge_group`, and `workflow_dispatch`. It runs `./scripts/bootstrap --no-hooks` and `./scripts/verify` with `permissions: contents: read` and no secrets exposed to PR code. The `extension-e2e-isolated` job runs `./scripts/test-e2e-isolated` with installed Chrome and uploads traces and screenshots on failure, one artifact per attempt.
 
 If CI fails, reproduce the failing group locally using the printed command:
 
@@ -58,7 +61,7 @@ The sync suite skips when required `E2E_SYNC_*` settings are missing. When enabl
 
 ## Review ownership
 
-Proposed reviewer assignments use repository admins. Confirm them before requiring reviews.
+Release approvers `@anaswaleedtahir` and `@zubayr-ahmad` were confirmed on 21 December 2026 ([RELEASE.md](RELEASE.md)), and [CODEOWNERS](../.github/CODEOWNERS) assigns the verification mechanism, contracts and runbooks. The area assignments below remain proposals. Confirm them before requiring reviews.
 
 | Area | Suggested reviewer | Test path |
 | --- | --- | --- |
@@ -73,4 +76,8 @@ Load `dist/` unpacked in `chrome://extensions` and reload after builds. The READ
 
 ## Pull request review
 
-The [factory review guide](../scripts/factory/README.md) explains the acceptance criteria, risk report and optional AI review. Keep the repository verifier and manual review in place.
+The [factory review guide](../scripts/factory/README.md) explains the acceptance criteria, risk report and optional AI review. The [PR template](../.github/pull_request_template.md) adds a review checklist for changed behavior, contracts, storage, user-facing states and recovery. Keep the repository verifier and manual review in place.
+
+## Maintaining the checks (L3)
+
+[OPERATIONS.md](OPERATIONS.md) describes the weekly metrics review, the exception and intermittent test policy, dependency and Actions updates, and escaped incident response. [scripts/factory/governance.json](../scripts/factory/governance.json) records critical scenarios, exceptions and incidents. The `test` group validates that record and the links in these runbooks, so a local `./scripts/verify` runs the same factory tests as CI.
