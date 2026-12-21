@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiAuthError, fetchMyPlan, fetchProfile, fetchSummary, type MyPlanResponse, type UserProfile } from '@/core/api/client';
 import { createFakeChrome } from '@/core/storage/testing/fakeChrome';
 import { SYNC_AUTH_CHANGED } from '@/core/sync/messages';
-import { checkAuthStatus, getValidAccessToken } from './session';
+import { checkAuthStatus, getValidAccessToken, login } from './session';
 import { getToken, storeToken } from './tokenStore';
 
 // Importing `./session` registers the real token refresher with `@/core/api/client`.
@@ -66,6 +66,17 @@ const SAMPLE_PLAN: MyPlanResponse = {
   },
 };
 
+function summaryBody(summary: string, keypoints: string[], youtubeUrl: string) {
+  return {
+    success: true,
+    message: 'Your response has been generated successfully.',
+    youtube_url: youtubeUrl,
+    summary,
+    keypoints,
+    slice_time: -1,
+  };
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -83,6 +94,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('email login through the session', () => {
+  it('passes verification guidance through to the user without signing in', async () => {
+    const message = 'Please verify your email before logging in.';
+    vi.stubGlobal('fetch', async () => jsonResponse({ errors: { non_field_errors: [message] } }, 403));
+    expect(await login('user@example.test', 'synthetic')).toEqual({ ok: false, message });
+    expect(await getToken('access')).toBeNull();
+    expect(await getToken('refresh')).toBeNull();
+  });
+
+  it('rejects an incomplete token pair before writing either token', async () => {
+    vi.stubGlobal('fetch', async () => jsonResponse({ token: { access: FRESH_ACCESS, refresh: ' ' } }));
+    expect((await login('user@example.test', 'synthetic')).ok).toBe(false);
+    expect(await getToken('access')).toBeNull();
+    expect(await getToken('refresh')).toBeNull();
+  });
 });
 
 describe('auth refresh recovery (session + client + tokens)', () => {
@@ -106,14 +134,14 @@ describe('auth refresh recovery (session + client + tokens)', () => {
           return jsonResponse({ detail: 'Token expired' }, 401);
         }
         committedWrites += 1;
-        return jsonResponse({ success: true, summary: 'Concise summary', keypoints: ['k1'] });
+        return jsonResponse(summaryBody('Concise summary', ['k1'], 'https://example.test/watch?v=1'));
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
 
     const result = await fetchSummary('https://example.test/watch?v=1', 'Transcript text', EXPIRED_ACCESS);
 
-    expect(result).toEqual({ success: true, summary: 'Concise summary', keypoints: ['k1'] });
+    expect(result).toEqual(summaryBody('Concise summary', ['k1'], 'https://example.test/watch?v=1'));
     expect(refreshCalls).toBe(1);
     expect(summaryRequests).toBe(2);
     expect(committedWrites).toBe(1);
@@ -250,7 +278,7 @@ describe('auth refresh recovery (session + client + tokens)', () => {
       if (url.endsWith('/api/plans/me/')) return jsonResponse(SAMPLE_PLAN);
       if (url.endsWith('/api/textutils/summary/')) {
         committedSummaries += 1;
-        return jsonResponse({ success: true, summary: 'Done' });
+        return jsonResponse(summaryBody('Done', [], 'https://example.test/watch?v=2'));
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -268,7 +296,7 @@ describe('auth refresh recovery (session + client + tokens)', () => {
     const [profile, plan, summary] = await Promise.all([p1, p2, p3]);
     expect(profile).toEqual(SAMPLE_PROFILE);
     expect(plan).toEqual(SAMPLE_PLAN);
-    expect(summary).toEqual({ success: true, summary: 'Done' });
+    expect(summary).toEqual(summaryBody('Done', [], 'https://example.test/watch?v=2'));
     expect(refreshCalls).toBe(1);
     expect(committedSummaries).toBe(1);
   });

@@ -1,6 +1,23 @@
 import { formatResetTime } from '@/core/time';
+import {
+  loginErrorMessage,
+  parseIsoTimestamp,
+  parseLimitRefusal,
+  parseLoginResponse,
+  parseMyPlanResponse,
+  parseSummaryResponse,
+  parseUserProfile,
+  type LimitRefusal,
+  type MyPlanResponse,
+  type PlanLimits,
+  type SummaryResult,
+  type TokenPair,
+  type UserProfile,
+} from './contracts';
 import { API_URL } from './env';
 import { decodeSseToken, parseSseError, splitSseEvents } from './sse';
+
+export type { MyPlanResponse, PlanLimits, SummaryResult, TokenPair, UsageCounter, UserProfile } from './contracts';
 
 /** Token budget used to slice long transcripts before sending to the AI. */
 export interface TokenLimit {
@@ -8,17 +25,13 @@ export interface TokenLimit {
   charPerToken: number;
 }
 
-export interface LoginResponse {
-  token: { access: string; refresh: string };
+/** `POST /api/account/google-login/` is not in the pinned contracts yet. */
+export interface GoogleLoginResponse {
+  token: TokenPair;
   msg?: string;
 }
 
-export interface SummaryResponse {
-  success: boolean;
-  summary?: string;
-  keypoints?: string | string[];
-  message?: string;
-}
+export type LoginOutcome = { ok: true; token: TokenPair } | { ok: false; status: number; message: string };
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -32,48 +45,6 @@ export interface ChatRequest {
   stream: boolean;
   chat_memory_enabled: boolean;
   chat_history: ChatMessage[];
-}
-
-/** Plan limits as served by the backend (`GET /api/plans/` and `/api/plans/me/`). */
-export interface PlanLimits {
-  slug: string;
-  name: string;
-  description: string;
-  monthly_price_usd: number;
-  daily_summaries: number;
-  daily_chat_messages: number;
-  max_chat_query_chars: number;
-  transcript_token_budget: number;
-  storage_limit_mb: number;
-  max_file_size_mb: number;
-  max_note_chars: number;
-  max_notes_per_video: number;
-  max_screenshots_per_video: number;
-  /** Whether the plan grants cloud sync (`Plan.cloud_sync` on the backend). */
-  cloud_sync: boolean;
-}
-
-/** The logged-in user's account details (`GET /api/account/profile/`). */
-export interface UserProfile {
-  id: string;
-  email: string;
-  name: string;
-}
-
-export interface UsageCounter {
-  used: number;
-  limit: number;
-  remaining: number;
-  /** UTC ISO time when `used` next decreases (rolling 24h window); null while unused. */
-  resets_at: string | null;
-}
-
-export interface MyPlanResponse {
-  plan: PlanLimits;
-  usage: {
-    summary: UsageCounter;
-    chat: UsageCounter;
-  };
 }
 
 /** The request needs a logged-in user (backend returned 401). */
@@ -137,18 +108,19 @@ async function fetchWithAuth(url: string, init: RequestInit, accessToken: string
 async function throwForLimitErrors(response: Response): Promise<Response> {
   if (response.status === 401) throw new ApiAuthError();
   if (response.status === 429) {
-    const body = (await response.json().catch(() => ({}))) as {
-      message?: string;
-      reason?: string;
-      cta?: string;
-      resets_at?: string | null;
-    };
-    const parsed = body.resets_at ? new Date(body.resets_at) : null;
-    const resetsAt = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
-    let message = body.message ?? 'You have reached your plan limit. Please try again later.';
+    const body: unknown = await response.json().catch(() => null);
+    let refusal: LimitRefusal | null = null;
+    try {
+      refusal = parseLimitRefusal(body);
+    } catch (error) {
+      console.warn('Unrecognised 429 body; showing a generic limit message', error);
+    }
+    // An omitted `resets_at` means waiting does not help (zero limit, storage).
+    const resetsAt = refusal?.resets_at ? parseIsoTimestamp(refusal.resets_at) : null;
+    let message = refusal?.message ?? 'You have reached your plan limit. Please try again later.';
     // The backend sends UTC; the phrase renders in the viewer's timezone.
     if (resetsAt) message += ` Your limit resets ${formatResetTime(resetsAt)}.`;
-    throw new ApiLimitError(message, body.reason ?? 'limit_exceeded', body.cta ?? 'upgrade', resetsAt);
+    throw new ApiLimitError(message, refusal?.reason ?? 'limit_exceeded', refusal?.cta ?? 'upgrade', resetsAt);
   }
   return response;
 }
@@ -174,7 +146,7 @@ export async function fetchMyPlan(accessToken: string): Promise<MyPlanResponse> 
     await fetchWithAuth(`${API_URL}/api/plans/me/`, {}, accessToken),
   );
   if (!response.ok) throw new Error('Failed to load plan');
-  return response.json() as Promise<MyPlanResponse>;
+  return parseMyPlanResponse(await response.json());
 }
 
 export async function fetchProfile(accessToken: string): Promise<UserProfile> {
@@ -182,25 +154,34 @@ export async function fetchProfile(accessToken: string): Promise<UserProfile> {
     await fetchWithAuth(`${API_URL}/api/account/profile/`, {}, accessToken),
   );
   if (!response.ok) throw new Error('Failed to load profile');
-  return response.json() as Promise<UserProfile>;
+  return parseUserProfile(await response.json());
 }
 
-export function login(email: string, password: string): Promise<{ ok: boolean; data: LoginResponse }> {
-  return fetch(`${API_URL}/api/account/login/`, {
+/**
+ * Email sign-in. A refusal carries the server's guidance (for example the
+ * email-verification instruction on 403); a malformed 200 throws ContractError.
+ */
+export async function login(email: string, password: string): Promise<LoginOutcome> {
+  const response = await fetch(`${API_URL}/api/account/login/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
     credentials: 'include',
-  }).then(async (r) => ({ ok: r.ok, data: (await r.json()) as LoginResponse }));
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    return { ok: false, status: response.status, message: loginErrorMessage(response.status, body) };
+  }
+  return { ok: true, token: parseLoginResponse(await response.json()).token };
 }
 
-export function googleLogin(idToken: string): Promise<{ ok: boolean; data: LoginResponse }> {
+export function googleLogin(idToken: string): Promise<{ ok: boolean; data: GoogleLoginResponse }> {
   return fetch(`${API_URL}/api/account/google-login/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: idToken }),
     credentials: 'include',
-  }).then(async (r) => ({ ok: r.ok, data: (await r.json()) as LoginResponse }));
+  }).then(async (r) => ({ ok: r.ok, data: (await r.json()) as GoogleLoginResponse }));
 }
 
 export type RefreshTokenOutcome =
@@ -232,11 +213,16 @@ export async function refreshAccessToken(refresh: string): Promise<string | null
   return outcome.ok ? outcome.access : null;
 }
 
+/**
+ * Generate a summary. A failed generation (`success: false`, e.g. a provider
+ * error on 500) resolves with the server's message; a malformed 200 throws
+ * ContractError. Throws ApiAuthError / ApiLimitError for 401 / 429.
+ */
 export async function fetchSummary(
   contentUrl: string,
   transcription: string,
   accessToken: string,
-): Promise<SummaryResponse> {
+): Promise<SummaryResult> {
   const response = await throwForLimitErrors(
     await fetchWithAuth(
       `${API_URL}/api/textutils/summary/`,
@@ -248,7 +234,13 @@ export async function fetchSummary(
       accessToken,
     ),
   );
-  return response.json() as Promise<SummaryResponse>;
+  if (response.ok) return parseSummaryResponse(await response.json());
+  const body: unknown = await response.json().catch(() => null);
+  const message =
+    typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string'
+      ? body.message
+      : 'An error occurred while fetching the summary.';
+  return { success: false, message };
 }
 
 export async function uploadPdf(blob: Blob, fileName: string, accessToken: string): Promise<{ ok: boolean; error?: string }> {

@@ -3,7 +3,8 @@ import type { BrowserContext, Request, Route } from '@playwright/test';
 export const SYNTHETIC_API_ORIGIN = 'https://api.e2e.invalid';
 export const SYNTHETIC_VIDEO_ID = 'e3isolated1';
 export const SYNTHETIC_VIDEO_URL = `https://www.youtube.com/watch?v=${SYNTHETIC_VIDEO_ID}`;
-export const SYNTHETIC_USER_ID = 'user-e3-pro';
+// A UUID string, as the profile contract requires (contracts/http/profile.json).
+export const SYNTHETIC_USER_ID = '00000000-0000-4000-8000-0000000000e3';
 export const SYNTHETIC_EMAIL = 'pro@e2e.invalid';
 export const SYNTHETIC_PASSWORD = 'synthetic-e3-password';
 
