@@ -3,17 +3,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiAuthError, ApiLimitError, streamChat, type ChatRequest } from './client';
+import { ApiAuthError, ApiLimitError, streamChat } from './client';
+import { checkStream, replayChunks, SAMPLE_REQUEST, type FixtureExpectation } from './chatReplay';
 
 const CONTRACT_DIR = resolve(fileURLToPath(new URL('../../../contracts/chat/v1', import.meta.url)));
-
-interface FixtureExpectation {
-  tokens: string[];
-  answer: string;
-  complete: boolean;
-  interrupted: boolean;
-  has_error: boolean;
-}
 
 interface ManifestFixture {
   file: string;
@@ -44,53 +37,8 @@ const manifestBytes = readFileSync(resolve(CONTRACT_DIR, 'manifest.json'));
 const manifest = JSON.parse(manifestBytes.toString('utf8')) as ContractManifest;
 const lock = JSON.parse(readFileSync(resolve(CONTRACT_DIR, 'source.lock.json'), 'utf8')) as SourceLock;
 
-const SAMPLE_REQUEST: ChatRequest = {
-  youtube_url: 'https://example.test/watch?v=contract-v1',
-  query: 'Explain the key point',
-  transcription: 'Short transcript.',
-  stream: true,
-  chat_memory_enabled: false,
-  chat_history: [],
-};
-
 function sha256(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
-}
-
-function responseFromChunks(chunks: Uint8Array[]): Response {
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const chunk of chunks) {
-        if (chunk.byteLength > 0) controller.enqueue(chunk);
-      }
-      controller.close();
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: { 'Content-Type': 'text/event-stream' },
-  });
-}
-
-async function replayChunks(chunks: Uint8Array[]) {
-  const tokens: string[] = [];
-  const errors: string[] = [];
-  let completions = 0;
-
-  vi.stubGlobal('fetch', async () => responseFromChunks(chunks));
-  const completed = await streamChat(
-    SAMPLE_REQUEST,
-    {
-      onToken: (t) => tokens.push(t),
-      onError: (e) => errors.push(e),
-      onComplete: () => {
-        completions += 1;
-      },
-    },
-    'test-access-token',
-  );
-
-  return { completed, tokens, answer: tokens.join(''), errors, completions };
 }
 
 afterEach(() => {
@@ -128,33 +76,7 @@ describe('streamChat against pinned contracts/chat/v1 fixtures', () => {
     const expected = entry.expected_client;
 
     it(`handles ${fixtureId} across every 2-chunk byte split (${bytes.byteLength + 1} splits) and 1-byte chunks`, async () => {
-      const chunkPlans: Array<{ label: string; chunks: Uint8Array[] }> = [];
-      for (let split = 0; split <= bytes.byteLength; split += 1) {
-        chunkPlans.push({
-          label: `split@${split}`,
-          chunks: [bytes.subarray(0, split), bytes.subarray(split)],
-        });
-      }
-      chunkPlans.push({
-        label: '1-byte-at-a-time',
-        chunks: Array.from(bytes, (b) => new Uint8Array([b])),
-      });
-
-      for (const plan of chunkPlans) {
-        const result = await replayChunks(plan.chunks);
-        expect(result.tokens, `${fixtureId} (${plan.label}) tokens`).toEqual(expected.tokens);
-        expect(result.answer, `${fixtureId} (${plan.label}) answer`).toBe(expected.answer);
-        expect(result.completed, `${fixtureId} (${plan.label}) completed`).toBe(expected.complete);
-
-        if (expected.has_error) {
-          expect(result.errors, `${fixtureId} (${plan.label}) errors`).toHaveLength(1);
-          expect(result.errors[0].length, `${fixtureId} (${plan.label}) non-empty error`).toBeGreaterThan(0);
-          expect(result.completions, `${fixtureId} (${plan.label}) completions`).toBe(0);
-        } else {
-          expect(result.errors, `${fixtureId} (${plan.label}) errors`).toEqual([]);
-          expect(result.completions, `${fixtureId} (${plan.label}) completions`).toBe(1);
-        }
-      }
+      await checkStream(fixtureId, bytes, expected);
     });
   }
 });
