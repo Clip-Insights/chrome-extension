@@ -554,3 +554,71 @@ describe('applyServerItems and evictStale persistence guarantees', () => {
     expect((await getAccess(freshRef))?.evicted).toBe(false);
   });
 });
+
+describe('fakeIndexedDb transaction serialization and abort semantics', () => {
+  it('serializes overlapping readwrite transactions on the same store without dropping writes', async () => {
+    const id = await putDirect<NoteRecord>(CLIP_STORE.notes, {
+      ...REF,
+      clientId: 'serial-note',
+      text: 'start',
+      videoTimestamp: 1,
+      createdAt: T0,
+      updatedAt: T0,
+      syncStatus: 'pending',
+      deleted: false,
+      lastAccessedAt: T0,
+    });
+
+    const tx1 = withClipStore(CLIP_STORE.notes, 'readwrite', async (tx) => {
+      const store = tx.objectStore(CLIP_STORE.notes);
+      const record = await promisifyRequest(store.get(id) as IDBRequest<NoteRecord>);
+      await promisifyRequest(store.put({ ...record, text: `${record.text}->tx1`, updatedAt: T1 }));
+    });
+
+    const tx2 = withClipStore(CLIP_STORE.notes, 'readwrite', async (tx) => {
+      const store = tx.objectStore(CLIP_STORE.notes);
+      const record = await promisifyRequest(store.get(id) as IDBRequest<NoteRecord>);
+      await promisifyRequest(store.put({ ...record, text: `${record.text}->tx2`, updatedAt: T2 }));
+    });
+
+    await Promise.all([tx1, tx2]);
+
+    idbEnv.reopen();
+    expect(await readById<NoteRecord>(CLIP_STORE.notes, id)).toMatchObject({
+      id,
+      text: 'start->tx1->tx2',
+      updatedAt: T2,
+    });
+  });
+
+  it('rejects unsettled requests with AbortError and rolls back writes when a transaction aborts', async () => {
+    const id = await putDirect<NoteRecord>(CLIP_STORE.notes, {
+      ...REF,
+      clientId: 'abort-note',
+      text: 'original',
+      videoTimestamp: 2,
+      createdAt: T0,
+      updatedAt: T0,
+      syncStatus: 'pending',
+      deleted: false,
+      lastAccessedAt: T0,
+    });
+
+    let pendingReqPromise!: Promise<unknown>;
+    await expect(
+      withClipStore(CLIP_STORE.notes, 'readwrite', async (tx) => {
+        const store = tx.objectStore(CLIP_STORE.notes);
+        await promisifyRequest(store.put({ ...(await promisifyRequest(store.get(id) as IDBRequest<NoteRecord>)), text: 'rolled-back' }));
+        pendingReqPromise = promisifyRequest(store.get(id));
+        tx.abort();
+        await pendingReqPromise;
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    await expect(pendingReqPromise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await readById<NoteRecord>(CLIP_STORE.notes, id)).toMatchObject({
+      id,
+      text: 'original',
+    });
+  });
+});

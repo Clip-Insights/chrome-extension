@@ -75,20 +75,34 @@ async function runOnce(force: boolean): Promise<void> {
     if (state.mode !== 'signed_out') await updateSyncState({ mode: 'signed_out' });
     return;
   }
+  const runUserId = tokenUserId(token);
   try {
-    const status = await fetchStatus();
-    state = await enterMode(state, status.mode, tokenUserId(token), status.delete_after);
+    const status = await fetchStatus(runUserId);
+    state = await enterMode(state, status.mode, runUserId, status.delete_after);
     if (state.mode === 'enabled') {
       // Catches records written while the frame still saw the old mode.
       await exclusive(() => queueLocalRecords());
     }
     if (state.mode === 'enabled' || state.mode === 'read_only') {
       await maintenanceIfDue(state.mode, now);
-      await drainOutbox(state.mode);
-      await pullChanges();
+      await drainOutbox(state.mode, runUserId);
+      await pullChanges(runUserId);
     }
     await updateSyncState({ failures: 0, retryAt: 0, lastError: null, lastSyncedAt: Date.now() });
   } catch (error) {
+    if (error instanceof SyncApiError && error.status === 401) {
+      if (error.reason === 'account_changed') {
+        again = true;
+        againForced = true;
+        return;
+      }
+      const activeUserId = tokenUserId(await getValidAccessToken());
+      if (activeUserId && runUserId && activeUserId !== runUserId) {
+        again = true;
+        againForced = true;
+        return;
+      }
+    }
     await recordFailure(await readSyncState(), error);
   }
 }

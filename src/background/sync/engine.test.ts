@@ -4,7 +4,7 @@ import { deleteNote, getInsight, getTimeline, saveNote, updateNoteText } from '@
 import { createFakeChrome } from '@/core/storage/testing/fakeChrome';
 import { createFakeIndexedDb } from '@/core/storage/testing/fakeIndexedDb';
 import { readSyncState, updateSyncState } from '@/core/sync/state';
-import { storeToken } from '@/core/auth/tokenStore';
+import { clearTokens, getToken, storeToken } from '@/core/auth/tokenStore';
 import type { NoteRecord, ScreenshotRecord, SummaryRecord } from '@/core/types';
 import type { PushItem, ServerInsight, ServerNote, ServerScreenshot, StatusResponse } from './api';
 import { openContent } from './content';
@@ -468,5 +468,212 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
       '/api/sync/changes/',
       '/api/sync/content/',
     ]);
+  });
+});
+
+describe('sync auth recovery & cross-account protection (background/sync/api + engine)', () => {
+  function bearerOf(init?: RequestInit): string | null {
+    const headers = init?.headers as Record<string, string> | undefined;
+    const auth = headers?.Authorization ?? headers?.authorization ?? null;
+    return auth?.startsWith('Bearer ') ? auth.slice('Bearer '.length) : null;
+  }
+
+  it('refreshes once on 401 during sync, retries the call, and completes without duplicate pushes', async () => {
+    const nowSec = Math.floor(NOW / 1000);
+    const revokedAccess = makeJwt('user-refresh', nowSec + 300);
+    const freshAccess = makeJwt('user-refresh', nowSec + 3600);
+    const validRefresh = makeJwt('user-refresh', nowSec + 86_400);
+    await storeToken('access', revokedAccess);
+    await storeToken('refresh', validRefresh);
+
+    await updateSyncState({ mode: 'enabled', owner: 'user-refresh', cursor: 'cur-prev' });
+    const note = await saveNote(REF, 'sync after 401 refresh', 7);
+    expect(note.syncStatus).toBe('pending');
+
+    let refreshCalls = 0;
+    let pushAttempts = 0;
+    const committedPushes: PushItem[] = [];
+
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/api/account/refresh-token/') {
+        refreshCalls += 1;
+        return jsonResponse({ access: freshAccess });
+      }
+      if (pathname === '/api/sync/status/') {
+        return jsonResponse({ mode: 'enabled', plan: 'pro', read_only_since: null, delete_after: null } satisfies StatusResponse);
+      }
+      if (pathname === '/api/sync/push/') {
+        pushAttempts += 1;
+        if (bearerOf(init) !== freshAccess) {
+          return jsonResponse({ detail: 'Token revoked' }, 401);
+        }
+        const body = JSON.parse(String(init?.body)) as { items: PushItem[] };
+        committedPushes.push(...body.items);
+        return jsonResponse({
+          results: body.items.map((item) => {
+            const n = item as Extract<PushItem, { type: 'note' }>;
+            return {
+              type: 'note',
+              client_id: n.client_id,
+              content_id: n.content_id,
+              status: 'applied',
+              item: {
+                type: 'note',
+                client_id: n.client_id,
+                platform: n.platform,
+                content_id: n.content_id,
+                text: n.text,
+                video_timestamp: n.video_timestamp,
+                created_at: n.created_at,
+                updated_at: n.updated_at,
+                deleted: n.deleted,
+              } satisfies ServerNote,
+            };
+          }),
+        });
+      }
+      if (pathname === '/api/sync/changes/') {
+        return jsonResponse({ items: [], next_cursor: 'cur-refreshed', has_more: false });
+      }
+      throw new Error(`Unexpected URL: ${pathname}`);
+    });
+
+    await requestSync(true);
+
+    expect(refreshCalls).toBe(1);
+    expect(pushAttempts).toBe(2);
+    expect(committedPushes).toHaveLength(1);
+    expect(await getToken('access')).toBe(freshAccess);
+    expect(await readSyncState()).toMatchObject({ mode: 'enabled', owner: 'user-refresh', cursor: 'cur-refreshed', lastError: null });
+    expect((await readAll<NoteRecord>(CLIP_STORE.notes))[0].syncStatus).toBe('synced');
+  });
+
+  it('stops cleanly and marks signed_out when the retried sync call also returns 401', async () => {
+    const nowSec = Math.floor(NOW / 1000);
+    const revokedAccess = makeJwt('user-disabled', nowSec + 300);
+    const freshAccess = makeJwt('user-disabled', nowSec + 3600);
+    const validRefresh = makeJwt('user-disabled', nowSec + 86_400);
+    await storeToken('access', revokedAccess);
+    await storeToken('refresh', validRefresh);
+
+    let statusCalls = 0;
+    let refreshCalls = 0;
+
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const pathname = new URL(String(input)).pathname;
+      if (pathname === '/api/account/refresh-token/') {
+        refreshCalls += 1;
+        return jsonResponse({ access: freshAccess });
+      }
+      if (pathname === '/api/sync/status/') {
+        statusCalls += 1;
+        return jsonResponse({ detail: 'Account disabled' }, 401);
+      }
+      throw new Error(`Unexpected URL: ${pathname}`);
+    });
+
+    await requestSync(true);
+
+    expect(refreshCalls).toBe(1);
+    expect(statusCalls).toBe(2);
+    expect(await readSyncState()).toMatchObject({ mode: 'signed_out', lastError: 'signed_out' });
+  });
+
+  it('stops cleanly without pushing when tokens are cleared mid-sync', async () => {
+    await signInAs('user-logout-mid-sync');
+    await updateSyncState({ mode: 'enabled', owner: 'user-logout-mid-sync' });
+    await saveNote(REF, 'unsent note before logout', 12);
+
+    const calledPaths: string[] = [];
+
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const pathname = new URL(String(input)).pathname;
+      calledPaths.push(pathname);
+      if (pathname === '/api/sync/status/') {
+        // User signs out while status/ is in flight.
+        await clearTokens();
+        return jsonResponse({ mode: 'enabled', plan: 'pro', read_only_since: null, delete_after: null } satisfies StatusResponse);
+      }
+      throw new Error(`Must not call ${pathname} after tokens were cleared`);
+    });
+
+    await requestSync(true);
+
+    expect(calledPaths).toEqual(['/api/sync/status/']);
+    expect(await readSyncState()).toMatchObject({ mode: 'signed_out', lastError: 'signed_out' });
+  });
+
+  it('aborts Account A sync on mid-run account switch so Account A tombstones/cursor never hit Account B', async () => {
+    const nowSec = Math.floor(NOW / 1000);
+    const tokenA = makeJwt('user-A', nowSec + 3600);
+    const tokenB = makeJwt('user-B', nowSec + 3600);
+    await storeToken('access', tokenA);
+    await storeToken('refresh', tokenA);
+
+    await updateSyncState({ mode: 'enabled', owner: 'user-A', cursor: 'cur-A' });
+    // Account A has a synced note and a pending delete tombstone queued for push.
+    await putDirect<NoteRecord>(CLIP_STORE.notes, {
+      ...REF,
+      clientId: 'user-a-synced',
+      text: 'account A synced secret',
+      videoTimestamp: 5,
+      createdAt: NOW - 5_000,
+      updatedAt: NOW - 5_000,
+      syncStatus: 'synced',
+      deleted: false,
+      lastAccessedAt: NOW,
+    });
+    await putDirect<NoteRecord>(CLIP_STORE.notes, {
+      ...REF,
+      clientId: 'user-a-delete-tombstone',
+      text: '',
+      videoTimestamp: 10,
+      createdAt: NOW - 4_000,
+      updatedAt: NOW - 4_000,
+      syncStatus: 'pending',
+      deleted: true,
+      lastAccessedAt: NOW,
+    });
+
+    const pushedRequests: Array<{ bearer: string | null; items: PushItem[] }> = [];
+    const changesRequests: Array<{ bearer: string | null; since: string | null }> = [];
+    const statusBearers: Array<string | null> = [];
+
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const parsed = new URL(String(input));
+      const pathname = parsed.pathname;
+      const bearer = bearerOf(init);
+      if (pathname === '/api/sync/status/') {
+        statusBearers.push(bearer);
+        if (bearer === tokenA) {
+          // Account switches to User B while User A's status/ call is in flight.
+          await storeToken('access', tokenB);
+          await storeToken('refresh', tokenB);
+        }
+        return jsonResponse({ mode: 'enabled', plan: 'pro', read_only_since: null, delete_after: null } satisfies StatusResponse);
+      }
+      if (pathname === '/api/sync/push/') {
+        const body = JSON.parse(String(init?.body)) as { items: PushItem[] };
+        pushedRequests.push({ bearer, items: body.items });
+        return jsonResponse({ results: [] });
+      }
+      if (pathname === '/api/sync/changes/') {
+        changesRequests.push({ bearer, since: parsed.searchParams.get('since') });
+        return jsonResponse({ items: [], next_cursor: 'cur-B', has_more: false });
+      }
+      throw new Error(`Unexpected URL: ${pathname}`);
+    });
+
+    await requestSync(true);
+
+    // User A's run aborted before push/pull; engine immediately re-ran for User B,
+    // dropped Account A's synced copy and tombstone, reset the cursor, and never
+    // sent Account A's tombstone or cursor under Account B's token.
+    expect(statusBearers).toEqual([tokenA, tokenB]);
+    expect(pushedRequests).toEqual([]);
+    expect(changesRequests).toEqual([{ bearer: tokenB, since: null }]);
+    expect(await readSyncState()).toMatchObject({ mode: 'enabled', owner: 'user-B', cursor: 'cur-B', lastError: null });
+    expect(await readAll<NoteRecord>(CLIP_STORE.notes)).toEqual([]);
   });
 });

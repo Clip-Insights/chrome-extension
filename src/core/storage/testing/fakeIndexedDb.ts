@@ -3,8 +3,16 @@
  *
  * Supports `ClipInsightsDB` schema upgrades, auto-increment and composite
  * primary keys, sparse & unique indexes, `IDBKeyRange` bounds, `openKeyCursor`,
- * transaction commit/abort rollback, structured cloning, and simulating closing
- * and reopening storage across persistent backing maps.
+ * serialized transaction locking on overlapping scopes, transaction commit/abort
+ * rollback with `AbortError` request rejection, structured cloning, and
+ * simulating closing and reopening storage across persistent backing maps.
+ *
+ * Known limitation: transaction auto-commit uses a pure-microtask idle check
+ * (so tests using `vi.useFakeTimers()` never stall on timers). Because
+ * `fakeChrome` also settles on microtasks, production code that mistakenly
+ * awaits `chrome.storage` or other async APIs inside `withClipStore` would not
+ * trigger `TransactionInactiveError` here even though real Chrome IndexedDB
+ * commits at the end of the microtask turn.
  */
 
 type KeyPrimitive = number | string | Date;
@@ -33,6 +41,7 @@ interface PersistentDatabase {
   name: string;
   version: number;
   stores: Map<string, PersistentStore>;
+  txQueue: FakeTransaction[];
 }
 
 function keyTypeRank(key: KeyLike): number {
@@ -202,8 +211,17 @@ interface IndexEntry {
   value: unknown;
 }
 
+function transactionsConflict(a: FakeTransaction, b: FakeTransaction): boolean {
+  if (a.mode === 'readonly' && b.mode === 'readonly') return false;
+  for (const name of a.storeNames) {
+    if (b.storeNames.has(name)) return true;
+  }
+  return false;
+}
+
 class FakeTransaction {
   readonly mode: IDBTransactionMode;
+  readonly storeNames: Set<string>;
   error: DOMException | null = null;
   oncomplete: ((ev: Event) => void) | null = null;
   onerror: ((ev: Event) => void) | null = null;
@@ -211,7 +229,9 @@ class FakeTransaction {
 
   private readonly persistentDb: PersistentDatabase;
   private readonly staged = new Map<string, StagedStore>();
-  private state: 'active' | 'committed' | 'aborted' = 'active';
+  private readonly pendingRequests = new Set<FakeRequest<unknown>>();
+  private readonly queuedWork: Array<() => void> = [];
+  private state: 'queued' | 'active' | 'committed' | 'aborted' = 'queued';
   private pendingOps = 0;
   private activitySeq = 0;
   private settleScheduled = false;
@@ -220,33 +240,80 @@ class FakeTransaction {
     this.persistentDb = persistentDb;
     this.mode = mode;
     for (const name of storeNames) {
-      const store = persistentDb.stores.get(name);
-      if (!store) throw new DOMException(`Object store "${name}" not found`, 'NotFoundError');
+      if (!persistentDb.stores.has(name)) {
+        throw new DOMException(`Object store "${name}" not found`, 'NotFoundError');
+      }
+    }
+    this.storeNames = new Set(storeNames);
+    this.persistentDb.txQueue.push(this);
+    this.tryActivate();
+  }
+
+  isQueued(): boolean {
+    return this.state === 'queued';
+  }
+
+  tryActivate(): void {
+    if (this.state !== 'queued') return;
+    for (const other of this.persistentDb.txQueue) {
+      if (other === this) break;
+      if (transactionsConflict(other, this)) return;
+    }
+    this.state = 'active';
+    for (const name of this.storeNames) {
+      const store = this.persistentDb.stores.get(name);
+      if (!store) continue;
       const copy = new Map<string, { key: KeyLike; value: unknown }>();
       for (const [k, entry] of store.records) {
         copy.set(k, { key: cloneValue(entry.key), value: cloneValue(entry.value) });
       }
       this.staged.set(name, { schema: store.schema, records: copy, nextKey: store.nextKey });
     }
+    const work = this.queuedWork.splice(0);
+    for (const fn of work) fn();
     this.scheduleIdleCommitCheck();
   }
 
   objectStore(name: string): IDBObjectStore {
-    const store = this.staged.get(name);
-    if (!store) throw new DOMException(`Object store "${name}" not in transaction scope`, 'NotFoundError');
-    return this.createStoreProxy(store);
+    if (!this.storeNames.has(name)) {
+      throw new DOMException(`Object store "${name}" not in transaction scope`, 'NotFoundError');
+    }
+    return this.createStoreProxy(name);
   }
 
-  abort(): void {
-    if (this.state !== 'active') return;
+  abort(cause?: DOMException): void {
+    if (this.state !== 'active' && this.state !== 'queued') return;
     this.state = 'aborted';
+    this.queuedWork.length = 0;
+    this.releaseFromQueue();
+    const unsettled = Array.from(this.pendingRequests);
+    this.pendingRequests.clear();
+    const abortErr = cause ?? this.error ?? new DOMException('Transaction aborted', 'AbortError');
     queueMicrotask(() => {
+      for (const req of unsettled) {
+        req.error = abortErr;
+        req.onerror?.({} as Event);
+      }
       this.onabort?.({} as Event);
     });
   }
 
+  private getStaged(name: string): StagedStore {
+    const store = this.staged.get(name);
+    if (!store) throw new DOMException(`Object store "${name}" not in transaction scope`, 'NotFoundError');
+    return store;
+  }
+
+  private releaseFromQueue(): void {
+    const idx = this.persistentDb.txQueue.indexOf(this);
+    if (idx !== -1) this.persistentDb.txQueue.splice(idx, 1);
+    for (const tx of Array.from(this.persistentDb.txQueue)) {
+      if (tx.isQueued()) tx.tryActivate();
+    }
+  }
+
   private assertActive(): void {
-    if (this.state !== 'active') {
+    if (this.state !== 'active' && this.state !== 'queued') {
       throw new DOMException('Transaction is no longer active', 'TransactionInactiveError');
     }
   }
@@ -305,34 +372,42 @@ class FakeTransaction {
         target.nextKey = stagedStore.nextKey;
       }
     }
+    this.releaseFromQueue();
     this.oncomplete?.({} as Event);
   }
 
   private runOp<T>(work: () => T): IDBRequest<T> {
     this.assertActive();
     const request = makeRequest<T>();
+    this.pendingRequests.add(request as FakeRequest<unknown>);
     this.pendingOps += 1;
     this.bumpActivity();
-    queueMicrotask(() => {
-      if (this.state !== 'active') {
-        this.pendingOps -= 1;
-        return;
-      }
-      try {
-        request.result = work();
-        this.pendingOps -= 1;
-        this.bumpActivity();
-        request.onsuccess?.({} as Event);
-      } catch (err) {
-        this.pendingOps -= 1;
-        const domErr = err instanceof DOMException ? err : new DOMException(String(err), 'AbortError');
-        request.error = domErr;
-        this.error = domErr;
-        request.onerror?.({} as Event);
-        this.onerror?.({} as Event);
-        this.abort();
-      }
-    });
+    const execute = () => {
+      queueMicrotask(() => {
+        if (this.state !== 'active') return;
+        try {
+          request.result = work();
+          this.pendingRequests.delete(request as FakeRequest<unknown>);
+          this.pendingOps -= 1;
+          this.bumpActivity();
+          request.onsuccess?.({} as Event);
+        } catch (err) {
+          this.pendingRequests.delete(request as FakeRequest<unknown>);
+          this.pendingOps -= 1;
+          const domErr = err instanceof DOMException ? err : new DOMException(String(err), 'AbortError');
+          request.error = domErr;
+          this.error = domErr;
+          request.onerror?.({} as Event);
+          this.onerror?.({} as Event);
+          this.abort(domErr);
+        }
+      });
+    };
+    if (this.state === 'active') {
+      execute();
+    } else {
+      this.queuedWork.push(execute);
+    }
     return request as unknown as IDBRequest<T>;
   }
 
@@ -392,20 +467,23 @@ class FakeTransaction {
     return entries;
   }
 
-  private createStoreProxy(store: StagedStore): IDBObjectStore {
+  private createStoreProxy(storeName: string): IDBObjectStore {
     const tx = this;
+    const schema = tx.persistentDb.stores.get(storeName)?.schema;
+    if (!schema) throw new DOMException(`Object store "${storeName}" not found`, 'NotFoundError');
     const proxy = {
-      name: store.schema.name,
+      name: schema.name,
       add(value: unknown) {
         tx.assertWritable();
-        return tx.runOp(() => tx.writeRecord(store, value, false));
+        return tx.runOp(() => tx.writeRecord(tx.getStaged(storeName), value, false));
       },
       put(value: unknown) {
         tx.assertWritable();
-        return tx.runOp(() => tx.writeRecord(store, value, true));
+        return tx.runOp(() => tx.writeRecord(tx.getStaged(storeName), value, true));
       },
       get(query: unknown) {
         return tx.runOp(() => {
+          const store = tx.getStaged(storeName);
           if (isValidKey(query)) {
             const found = store.records.get(encodeKey(query));
             return found ? cloneValue(found.value) : undefined;
@@ -418,7 +496,7 @@ class FakeTransaction {
       },
       getAll(query?: unknown) {
         return tx.runOp(() =>
-          Array.from(store.records.values())
+          Array.from(tx.getStaged(storeName).records.values())
             .filter((entry) => matchesQuery(entry.key, query))
             .sort((a, b) => compareIdbKeys(a.key, b.key))
             .map((entry) => cloneValue(entry.value)),
@@ -427,6 +505,7 @@ class FakeTransaction {
       delete(query: unknown) {
         tx.assertWritable();
         return tx.runOp(() => {
+          const store = tx.getStaged(storeName);
           if (isValidKey(query)) {
             store.records.delete(encodeKey(query));
           } else {
@@ -438,43 +517,48 @@ class FakeTransaction {
         });
       },
       index(indexName: string): IDBIndex {
-        const spec = store.schema.indexes.get(indexName);
-        if (!spec) throw new DOMException(`Index "${indexName}" not found on "${store.schema.name}"`, 'NotFoundError');
+        const spec = schema.indexes.get(indexName);
+        if (!spec) throw new DOMException(`Index "${indexName}" not found on "${schema.name}"`, 'NotFoundError');
         const indexProxy = {
           name: spec.name,
           get(query: unknown) {
             return tx.runOp(() => {
-              const entries = tx.indexEntries(store, spec, query);
+              const entries = tx.indexEntries(tx.getStaged(storeName), spec, query);
               return entries.length > 0 ? cloneValue(entries[0].value) : undefined;
             });
           },
           getKey(query: unknown) {
             return tx.runOp(() => {
-              const entries = tx.indexEntries(store, spec, query);
+              const entries = tx.indexEntries(tx.getStaged(storeName), spec, query);
               return entries.length > 0 ? cloneValue(entries[0].primaryKey) : undefined;
             });
           },
           getAll(query?: unknown) {
-            return tx.runOp(() => tx.indexEntries(store, spec, query).map((entry) => cloneValue(entry.value)));
+            return tx.runOp(() =>
+              tx.indexEntries(tx.getStaged(storeName), spec, query).map((entry) => cloneValue(entry.value)),
+            );
           },
           openKeyCursor(query?: unknown) {
             tx.assertActive();
             const request = makeRequest<IDBCursor | null>();
-            const snapshot = tx.indexEntries(store, spec, query);
+            tx.pendingRequests.add(request as FakeRequest<unknown>);
+            tx.pendingOps += 1;
+            tx.bumpActivity();
+
+            let snapshot: IndexEntry[] | null = null;
             let idx = 0;
 
-            const emitCurrent = () => {
-              tx.pendingOps += 1;
-              tx.bumpActivity();
+            const emitStep = () => {
               queueMicrotask(() => {
-                if (tx.state !== 'active') {
-                  tx.pendingOps -= 1;
-                  return;
+                if (tx.state !== 'active') return;
+                if (snapshot === null) {
+                  snapshot = tx.indexEntries(tx.getStaged(storeName), spec, query);
                 }
                 const current = snapshot[idx];
+                tx.pendingRequests.delete(request as FakeRequest<unknown>);
+                tx.pendingOps -= 1;
                 if (!current) {
                   request.result = null;
-                  tx.pendingOps -= 1;
                   tx.bumpActivity();
                   request.onsuccess?.({} as Event);
                   return;
@@ -483,18 +567,25 @@ class FakeTransaction {
                   key: cloneValue(current.indexKey),
                   primaryKey: cloneValue(current.primaryKey),
                   continue() {
+                    tx.assertActive();
                     idx += 1;
-                    emitCurrent();
+                    tx.pendingRequests.add(request as FakeRequest<unknown>);
+                    tx.pendingOps += 1;
+                    tx.bumpActivity();
+                    emitStep();
                   },
                 };
                 request.result = cursor as unknown as IDBCursor;
-                tx.pendingOps -= 1;
                 tx.bumpActivity();
                 request.onsuccess?.({} as Event);
               });
             };
 
-            emitCurrent();
+            if (tx.state === 'active') {
+              emitStep();
+            } else {
+              tx.queuedWork.push(emitStep);
+            }
             return request as unknown as IDBRequest<IDBCursor | null>;
           },
         };
@@ -580,6 +671,8 @@ export interface FakeIndexedDbEnv {
    * Simulate closing all open database connections (invoking `onversionchange`
    * so `openClipDb` drops its cached handle) while preserving committed
    * persistent backing maps. The next storage call genuinely reopens the DB.
+   * Note: this verifies IndexedDB persistence only; it does not reset
+   * module-level runtime singletons (such as auth refresh or sync-loop state).
    */
   reopen(): void;
   /** Wipe all databases and close any open handles (for clean test isolation). */
@@ -604,7 +697,7 @@ export function createFakeIndexedDb(): FakeIndexedDbEnv {
         const requestedVersion = version ?? persistent?.version ?? 1;
         const needsUpgrade = !persistent || requestedVersion > persistent.version;
         if (!persistent) {
-          persistent = { name, version: requestedVersion, stores: new Map() };
+          persistent = { name, version: requestedVersion, stores: new Map(), txQueue: [] };
           databases.set(name, persistent);
         } else if (needsUpgrade) {
           persistent.version = requestedVersion;

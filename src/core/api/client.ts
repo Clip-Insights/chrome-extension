@@ -50,12 +50,12 @@ export interface PlanLimits {
   max_notes_per_video: number;
   max_screenshots_per_video: number;
   /** Whether the plan grants cloud sync (`Plan.cloud_sync` on the backend). */
-  cloud_sync?: boolean;
+  cloud_sync: boolean;
 }
 
 /** The logged-in user's account details (`GET /api/account/profile/`). */
 export interface UserProfile {
-  id: number;
+  id: string;
   email: string;
   name: string;
 }

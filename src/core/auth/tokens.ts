@@ -1,4 +1,5 @@
 import { requestAccessTokenRefresh } from '@/core/api/client';
+import { notifyAuthChanged } from '@/core/sync/messages';
 import { clearTokens, getToken, storeToken } from './tokenStore';
 
 /**
@@ -36,49 +37,55 @@ export function tokenUserId(token: string | null): string | null {
   return typeof id === 'number' || (typeof id === 'string' && id !== '') ? String(id) : null;
 }
 
-let refreshing: Promise<boolean> | null = null;
+let refreshing: { refreshToken: string; promise: Promise<boolean> } | null = null;
 
 /**
- * Swap the refresh token for a new access token. Concurrent callers share one
- * request; if `failedAccessToken` was already superseded by a fresher stored
- * access token, skip the redundant refresh. Clears stored tokens when the
- * refresh token is expired or rejected by the server so the app returns to
- * sign-in cleanly.
+ * Swap the refresh token for a new access token. Concurrent callers sharing the
+ * same refresh token share one request; if `failedAccessToken` was already
+ * superseded by a fresher stored access token for the same account, skip the
+ * redundant refresh. Guards all storage mutations against concurrent sign-out /
+ * account switches, and notifies listeners whenever stored tokens are cleared.
  */
 export async function tryRefresh(failedAccessToken?: string): Promise<boolean> {
-  if (refreshing) return refreshing;
-  if (failedAccessToken) {
-    const currentAccess = await getToken('access');
-    if (currentAccess && currentAccess !== failedAccessToken && !isTokenExpired(currentAccess)) {
-      return true;
-    }
-    if (refreshing) return refreshing;
+  const failedUserId = tokenUserId(failedAccessToken ?? null);
+  const [currentAccess, refresh] = await Promise.all([getToken('access'), getToken('refresh')]);
+  if (!refresh) return false;
+  const refreshUserId = tokenUserId(refresh);
+  if (failedUserId && refreshUserId && refreshUserId !== failedUserId) return false;
+  if (failedAccessToken && currentAccess) {
+    const currentUserId = tokenUserId(currentAccess);
+    if (failedUserId && currentUserId && currentUserId !== failedUserId) return false;
+    if (currentAccess !== failedAccessToken && !isTokenExpired(currentAccess)) return true;
   }
-  const run = (async () => {
-    if (failedAccessToken) {
-      const currentAccess = await getToken('access');
-      if (currentAccess && currentAccess !== failedAccessToken && !isTokenExpired(currentAccess)) {
-        return true;
-      }
-    }
-    const refresh = await getToken('refresh');
-    if (!refresh) return false;
+  if (refreshing && refreshing.refreshToken === refresh) return refreshing.promise;
+
+  const promise = (async (): Promise<boolean> => {
     if (isTokenExpired(refresh)) {
-      await clearTokens();
+      if ((await getToken('refresh')) === refresh) {
+        await clearTokens();
+        notifyAuthChanged();
+      }
       return false;
     }
     const outcome = await requestAccessTokenRefresh(refresh);
+    // Abort without mutating storage if the user signed out or switched accounts
+    // while the refresh request was in flight.
+    if ((await getToken('refresh')) !== refresh) return false;
     if (!outcome.ok) {
-      if (outcome.rejected) await clearTokens();
+      if (outcome.rejected) {
+        await clearTokens();
+        notifyAuthChanged();
+      }
       return false;
     }
     await storeToken('access', outcome.access);
     return true;
   })().finally(() => {
-    if (refreshing === run) refreshing = null;
+    if (refreshing?.promise === promise) refreshing = null;
   });
-  refreshing = run;
-  return run;
+
+  refreshing = { refreshToken: refresh, promise };
+  return promise;
 }
 
 /** Current auth status, refreshing the access token when possible. */
@@ -88,7 +95,10 @@ export async function checkAuthStatus(): Promise<AuthStatus> {
   if (!access || !refresh) return 'logged-out';
 
   if (isTokenExpired(refresh)) {
-    await clearTokens();
+    if ((await getToken('refresh')) === refresh) {
+      await clearTokens();
+      notifyAuthChanged();
+    }
     return 'logged-out';
   }
   if (isTokenExpired(access)) {

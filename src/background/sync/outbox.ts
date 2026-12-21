@@ -32,10 +32,10 @@ interface Entry {
   item: PushItem;
 }
 
-async function pushEntries(entries: Entry[]): Promise<void> {
+async function pushEntries(entries: Entry[], expectedUserId?: string | null): Promise<void> {
   for (const batch of chunk(entries, PUSH_BATCH)) {
     await exclusive(async () => {
-      const { results } = await push(batch.map((e) => e.item));
+      const { results } = await push(batch.map((e) => e.item), expectedUserId);
       const now = Date.now();
       await Promise.all(
         batch.map(({ store, record }, i) => {
@@ -66,7 +66,7 @@ async function pushEntries(entries: Entry[]): Promise<void> {
 }
 
 /** Notes, summaries, key points and screenshot deletes, through `push/`. */
-async function pushRecords(mode: SyncMode): Promise<void> {
+async function pushRecords(mode: SyncMode, expectedUserId?: string | null): Promise<void> {
   const entries: Entry[] = [];
   for (const record of await listByStatus<NoteRecord>(CLIP_STORE.notes, 'pending')) {
     if (shouldSend(mode, record)) entries.push({ store: CLIP_STORE.notes, record, item: notePushItem(record) });
@@ -80,7 +80,7 @@ async function pushRecords(mode: SyncMode): Promise<void> {
   for (const record of await listByStatus<ScreenshotRecord>(CLIP_STORE.screenshots, 'pending')) {
     if (record.deleted && shouldSend(mode, record)) entries.push({ store: CLIP_STORE.screenshots, record, item: screenshotDeleteItem(record) });
   }
-  await pushEntries(entries);
+  await pushEntries(entries, expectedUserId);
 }
 
 async function imageOf(record: ScreenshotRecord): Promise<Blob | null> {
@@ -107,7 +107,7 @@ const markError = (record: ScreenshotRecord, reason: string) =>
   markScreenshot(record, (r) => ({ ...r, syncStatus: 'error', syncError: reason }));
 
 /** Upload one screenshot: reserve, PUT, commit. Errors the user must act on mark it `error`. */
-async function uploadScreenshot(record: ScreenshotRecord): Promise<void> {
+async function uploadScreenshot(record: ScreenshotRecord, expectedUserId?: string | null): Promise<void> {
   const blob = await imageOf(record);
   if (!blob) {
     await markError(record, 'missing_image');
@@ -115,21 +115,24 @@ async function uploadScreenshot(record: ScreenshotRecord): Promise<void> {
   }
   try {
     const { width, height } = await sizeOf(record, blob);
-    const reply = await requestUploadUrl({
-      client_id: record.clientId,
-      platform: record.platform,
-      content_id: record.contentId,
-      video_timestamp: Math.max(0, record.videoTimestamp || 0),
-      width,
-      height,
-      created_at: record.createdAt,
-      updated_at: record.updatedAt,
-      content_type: ACCEPTED_IMAGE_TYPES.includes(blob.type) ? blob.type : 'image/jpeg',
-      size_bytes: blob.size,
-    });
+    const reply = await requestUploadUrl(
+      {
+        client_id: record.clientId,
+        platform: record.platform,
+        content_id: record.contentId,
+        video_timestamp: Math.max(0, record.videoTimestamp || 0),
+        width,
+        height,
+        created_at: record.createdAt,
+        updated_at: record.updatedAt,
+        content_type: ACCEPTED_IMAGE_TYPES.includes(blob.type) ? blob.type : 'image/jpeg',
+        size_bytes: blob.size,
+      },
+      expectedUserId,
+    );
     if (reply.status === 'upload_required') {
       await putObject(reply.upload.url, reply.upload.headers, blob);
-      await commitUpload(record.clientId);
+      await commitUpload(record.clientId, expectedUserId);
     }
     await exclusive(() =>
       markScreenshot(record, (r) => {
@@ -157,14 +160,14 @@ async function uploadScreenshot(record: ScreenshotRecord): Promise<void> {
   }
 }
 
-async function uploadScreenshots(): Promise<void> {
+async function uploadScreenshots(expectedUserId?: string | null): Promise<void> {
   const queue = (await listByStatus<ScreenshotRecord>(CLIP_STORE.screenshots, 'pending')).filter((r) => !r.deleted);
   let failure: unknown = null;
   const worker = async () => {
     while (queue.length > 0 && failure === null) {
       const next = queue.shift() as ScreenshotRecord;
       try {
-        await uploadScreenshot(next);
+        await uploadScreenshot(next, expectedUserId);
       } catch (error) {
         failure = error;
       }
@@ -175,7 +178,7 @@ async function uploadScreenshots(): Promise<void> {
 }
 
 /** Send everything pending that the mode allows. */
-export async function drainOutbox(mode: SyncMode): Promise<void> {
-  await pushRecords(mode);
-  if (mode === 'enabled') await uploadScreenshots();
+export async function drainOutbox(mode: SyncMode, expectedUserId?: string | null): Promise<void> {
+  await pushRecords(mode, expectedUserId);
+  if (mode === 'enabled') await uploadScreenshots(expectedUserId);
 }
