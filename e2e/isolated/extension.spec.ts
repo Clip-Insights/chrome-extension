@@ -601,3 +601,7 @@ for (const panelWidth of [320, 360] as const) {
     expect(loginMetrics.submitWithinHorizontally).toBe(true);
   });
 }
+
+test('red probe: a required E2E failure must block merge', () => {
+  expect(1, 'Deliberate failure; this PR is never merged').toBe(2);
+});
