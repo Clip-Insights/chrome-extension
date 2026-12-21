@@ -326,6 +326,12 @@ export class IsolatedNetworkController {
 
   async install(context: BrowserContext): Promise<void> {
     await context.route('**/*', (route) => this.handleRoute(route));
+    // `context.route` only sees HTTP(S). Refuse every WebSocket and record it so
+    // the afterEach assertion fails instead of a real connection being attempted.
+    await context.routeWebSocket(/.*/, async (ws) => {
+      this.unexpectedRequests.push(`WEBSOCKET ${ws.url()}`);
+      await ws.close({ code: 1008, reason: 'Blocked by isolated e2e' });
+    });
   }
 
   private async handleRoute(route: Route): Promise<void> {

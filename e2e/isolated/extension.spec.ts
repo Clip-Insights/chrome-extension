@@ -12,6 +12,18 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const SYNC_STATE_KEY = 'clipinsights_syncState';
 const STORAGE_NONCE_KEY = 'clipinsights_storageNonce';
 
+/**
+ * The panel height is defined once, as `--ci-panel-height` in src/ui/styles.css.
+ * Compare against that computed value rather than a copy of the number, so a
+ * deliberate design change does not need a matching edit here.
+ */
+function expectPanelHeight(metrics: { panelHeight: number; panelHeightVar: string }): void {
+  expect(metrics.panelHeightVar, '--ci-panel-height resolves to a pixel length').toMatch(/^\d+(\.\d+)?px$/);
+  const expected = Math.round(Number.parseFloat(metrics.panelHeightVar));
+  expect(expected).toBeGreaterThan(0);
+  expect(metrics.panelHeight).toBe(expected);
+}
+
 test.afterEach(({ extensionErrors, network }) => {
   expect(extensionErrors, 'zero extension console or uncaught page errors').toEqual([]);
   expect(network.unexpectedRequests, 'zero unexpected outbound network requests').toEqual([]);
@@ -200,7 +212,7 @@ test('3. failed chat stream renders partial answer and error visibly separate', 
   await expect(botMessage).toHaveAttribute('data-status', 'interrupted');
   await expect(botMessage).toHaveClass(/clipinsights__message--interrupted/);
 
-  // Answer body preserves ONLY the partial token — never concatenated with the error text.
+  // Answer body keeps only the partial token, never concatenated with the error text.
   const answerBody = botMessage.locator('.clipinsights__md');
   await expect(answerBody).toBeVisible();
   await expect(answerBody).toHaveText('Partial answer');
@@ -279,7 +291,7 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
   expect(pushedRevA.text).toBe('Revision A original');
   expect(pushedRevA.client_id).toMatch(UUID_V4);
 
-  // Step 2: While Revision A's push is STILL IN FLIGHT, edit the note in the real UI to Revision B.
+  // Step 2: While Revision A's push is still in flight, edit the note in the real UI to Revision B.
   // Wait briefly so Revision B's updatedAt is strictly greater than Revision A's updated_at.
   await page.waitForTimeout(25);
   await page.locator('.clipinsights__note-menu-btn').first().click();
@@ -301,7 +313,7 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     })
     .toEqual({ text: 'Revision B newer local edit', syncStatus: 'pending', newer: true });
 
-  // Step 3: Deliver BOTH a stale Revision A push acknowledgement AND a stale Revision A server copy
+  // Step 3: Deliver both a stale Revision A push acknowledgement and a stale Revision A server copy
   // via changes/ and content/.
   const staleServerNote: SyntheticServerItem = {
     type: 'note',
@@ -346,7 +358,7 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     .poll(async () => ((await storageGet(serviceWorker, SYNC_STATE_KEY)) as { cursor?: string | null } | undefined)?.cursor)
     .toBe('cursor-stale-a');
 
-  // Revision B MUST remain intact and pending in ClipInsightsDB!
+  // The stale pull must not touch Revision B: the unsent local edit has to stay pending in ClipInsightsDB.
   const rowsAfterStalePull = await readAll(serviceWorker, 'notes');
   expect(rowsAfterStalePull).toHaveLength(1);
   expect(rowsAfterStalePull[0]).toMatchObject({
@@ -357,7 +369,7 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
   });
 
   // Step 4: Reload the YouTube watch page (which calls openContent -> GET /api/sync/content/
-  // returning the same stale Revision A). Revision B must STILL win in UI and ClipInsightsDB!
+  // returning the same stale Revision A). Revision B should still win in the UI and in ClipInsightsDB.
   await openSyntheticWatchPage(page);
   await contentFetchedAfterReload.promise;
   await expect(notes(page)).toHaveText(['Revision B newer local edit']);
@@ -457,6 +469,7 @@ for (const panelWidth of [320, 360] as const) {
       return {
         panelWidth: Math.round(bodyRect.width),
         panelHeight: Math.round(bodyRect.height),
+        panelHeightVar: getComputedStyle(body).getPropertyValue('--ci-panel-height').trim(),
         bodyOverflowX: body.scrollWidth - body.clientWidth,
         mainOverflowX: main.scrollWidth - main.clientWidth,
         controls,
@@ -464,7 +477,7 @@ for (const panelWidth of [320, 360] as const) {
     });
 
     expect(mainMetrics.panelWidth).toBe(panelWidth);
-    expect(mainMetrics.panelHeight).toBe(450);
+    expectPanelHeight(mainMetrics);
     expect(mainMetrics.bodyOverflowX, `body horizontal overflow at ${panelWidth}px`).toBeLessThanOrEqual(0);
     expect(mainMetrics.mainOverflowX, `main content horizontal overflow at ${panelWidth}px`).toBeLessThanOrEqual(0);
     for (const control of mainMetrics.controls) {
@@ -514,6 +527,7 @@ for (const panelWidth of [320, 360] as const) {
 
       return {
         panelHeight: Math.round(bodyRect.height),
+        panelHeightVar: getComputedStyle(body).getPropertyValue('--ci-panel-height').trim(),
         bodyOverflowX: body.scrollWidth - body.clientWidth,
         chatOverflowX: chat.scrollWidth - chat.clientWidth,
         statusBarOverflowX: statusBar.scrollWidth - statusBar.clientWidth,
@@ -526,7 +540,7 @@ for (const panelWidth of [320, 360] as const) {
       };
     });
 
-    expect(chatMetrics.panelHeight).toBe(450);
+    expectPanelHeight(chatMetrics);
     expect(chatMetrics.bodyOverflowX).toBeLessThanOrEqual(0);
     expect(chatMetrics.chatOverflowX).toBeLessThanOrEqual(0);
     expect(chatMetrics.statusBarOverflowX).toBeLessThanOrEqual(0);
@@ -559,6 +573,7 @@ for (const panelWidth of [320, 360] as const) {
       const logoutRect = logoutBtn.getBoundingClientRect();
       return {
         panelHeight: Math.round(bodyRect.height),
+        panelHeightVar: getComputedStyle(body).getPropertyValue('--ci-panel-height').trim(),
         bodyOverflowX: body.scrollWidth - body.clientWidth,
         settingsOverflowX: settings.scrollWidth - settings.clientWidth,
         settingsBodyOverflowX: settingsBody.scrollWidth - settingsBody.clientWidth,
@@ -566,7 +581,7 @@ for (const panelWidth of [320, 360] as const) {
       };
     });
 
-    expect(settingsMetrics.panelHeight).toBe(450);
+    expectPanelHeight(settingsMetrics);
     expect(settingsMetrics.bodyOverflowX).toBeLessThanOrEqual(0);
     expect(settingsMetrics.settingsOverflowX).toBeLessThanOrEqual(0);
     expect(settingsMetrics.settingsBodyOverflowX).toBeLessThanOrEqual(0);
@@ -589,13 +604,14 @@ for (const panelWidth of [320, 360] as const) {
       const submitRect = submitBtn.getBoundingClientRect();
       return {
         panelHeight: Math.round(bodyRect.height),
+        panelHeightVar: getComputedStyle(body).getPropertyValue('--ci-panel-height').trim(),
         bodyOverflowX: body.scrollWidth - body.clientWidth,
         loginOverflowX: login.scrollWidth - login.clientWidth,
         submitWithinHorizontally: submitRect.left >= bodyRect.left - 0.5 && submitRect.right <= bodyRect.right + 0.5,
       };
     });
 
-    expect(loginMetrics.panelHeight).toBe(450);
+    expectPanelHeight(loginMetrics);
     expect(loginMetrics.bodyOverflowX).toBeLessThanOrEqual(0);
     expect(loginMetrics.loginOverflowX).toBeLessThanOrEqual(0);
     expect(loginMetrics.submitWithinHorizontally).toBe(true);

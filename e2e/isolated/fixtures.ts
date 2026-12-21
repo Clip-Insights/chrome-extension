@@ -18,7 +18,15 @@ const SOURCE_EXTENSION_DIR = process.env.E2E_EXTENSION_DIR
   : path.join(REPO_ROOT, 'dist');
 
 function chromeArgs(): string[] {
-  return ['--enable-unsafe-extension-debugging', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
+  return [
+    '--enable-unsafe-extension-debugging',
+    '--mute-audio',
+    '--autoplay-policy=no-user-gesture-required',
+    // Anything that slips past request interception (non-HTTP traffic, a missed
+    // route) must fail to resolve rather than reach a real host. Routed requests
+    // are fulfilled before DNS, so the mocks are unaffected.
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1',
+  ];
 }
 
 async function waitForExtensionWorker(context: BrowserContext, extensionId: string): Promise<Worker> {
