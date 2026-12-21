@@ -26,8 +26,8 @@ run_build() {
 
 case "$group" in
   fast) npm run typecheck && npm run lint && node scripts/check-boundaries.mjs ;;
-  test) npm test ;;
+  test) npm test && node --test scripts/chat-matrix.test.mjs ;;
   build) run_build ;;
-  all) npm run typecheck && npm run lint && node scripts/check-boundaries.mjs && npm test && run_build ;;
+  all) npm run typecheck && npm run lint && node scripts/check-boundaries.mjs && npm test && node --test scripts/chat-matrix.test.mjs && run_build ;;
   *) echo 'usage: scripts/check fast|test|build|all' >&2; exit 2 ;;
 esac
