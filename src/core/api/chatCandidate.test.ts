@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -28,7 +28,9 @@ function save(bundle: ReturnType<typeof writeBundle>) {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'chat-contract-'));
+  // Resolve the temp root first: on macOS it sits under /var, a symlink to /private/var,
+  // which readCandidate's symlink guard would otherwise reject.
+  dir = mkdtempSync(join(realpathSync(tmpdir()), 'chat-contract-'));
 });
 
 afterEach(() => {
