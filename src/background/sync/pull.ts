@@ -14,7 +14,7 @@ const MAX_PAGES_PER_RUN = 50;
 const isCursorGone = (error: unknown): boolean =>
   error instanceof SyncApiError && ((error.status === 410 && error.reason === 'cursor_expired') || (error.status === 400 && error.reason === 'invalid_cursor'));
 
-export async function pullChanges(): Promise<void> {
+export async function pullChanges(expectedUserId?: string | null): Promise<void> {
   let cursor = (await readSyncState()).cursor;
   // Starting from scratch: afterwards, synced records the server did not list are gone there.
   let full = cursor === null;
@@ -22,7 +22,7 @@ export async function pullChanges(): Promise<void> {
   for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
     let response;
     try {
-      response = await fetchChanges(cursor);
+      response = await fetchChanges(cursor, 200, expectedUserId);
     } catch (error) {
       if (!isCursorGone(error) || full) throw error;
       // Our cursor is older than the server keeps tombstones: resync from scratch.

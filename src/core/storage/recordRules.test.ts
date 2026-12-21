@@ -32,14 +32,19 @@ describe('statusForNew', () => {
 });
 
 describe('local changes with a sync mode', () => {
-  it('queues an edited local record once sync is on', () => {
+  it('queues an edited local record only while sync is enabled', () => {
     expect(statusAfterLocalChange('local', 'enabled')).toBe('pending');
     expect(statusAfterLocalChange('local', 'read_only')).toBe('local');
+    expect(statusAfterLocalChange('local', 'unavailable')).toBe('local');
+    expect(statusAfterLocalChange('local', 'signed_out')).toBe('local');
   });
 
-  it('re-sends a synced record whatever the mode', () => {
-    expect(statusAfterLocalChange('synced', 'signed_out')).toBe('pending');
-    expect(statusAfterLocalChange('synced', 'read_only')).toBe('pending');
+  it('keeps server-known or failed records pending after local edit in every mode', () => {
+    for (const mode of ['enabled', 'read_only', 'unavailable', 'signed_out'] as const) {
+      expect(statusAfterLocalChange('synced', mode)).toBe('pending');
+      expect(statusAfterLocalChange('pending', mode)).toBe('pending');
+      expect(statusAfterLocalChange('error', mode)).toBe('pending');
+    }
   });
 });
 

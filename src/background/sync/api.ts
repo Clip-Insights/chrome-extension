@@ -1,5 +1,5 @@
 import { API_URL } from '@/core/api/env';
-import { getValidAccessToken, tryRefresh } from '@/core/auth/tokens';
+import { getValidAccessToken, tokenUserId, tryRefresh } from '@/core/auth/tokens';
 import { getToken } from '@/core/auth/tokenStore';
 
 /**
@@ -124,48 +124,75 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-/** Authenticated JSON call with one refresh-and-retry on 401. */
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Authenticated JSON call with one refresh-and-retry on 401 and account-switch guard. */
+async function call<T>(path: string, init: RequestInit = {}, expectedUserId?: string | null): Promise<T> {
   const token = await getValidAccessToken();
   if (!token) throw new SyncApiError(401, 'signed_out', 'Not signed in');
+  const requiredUserId = expectedUserId ?? tokenUserId(token);
+  if (expectedUserId && tokenUserId(token) !== expectedUserId) {
+    throw new SyncApiError(401, 'account_changed', 'Signed-in account changed during sync');
+  }
   const attempt = (access: string) =>
     send(`${API_URL}/api/sync/${path}`, {
       ...init,
       headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${access}` },
     });
   let response = await attempt(token);
-  if (response.status === 401 && (await tryRefresh())) {
+  if (response.status === 401 && (await tryRefresh(token))) {
     const fresh = await getToken('access');
-    if (fresh) response = await attempt(fresh);
+    if (fresh) {
+      if (requiredUserId && tokenUserId(fresh) !== requiredUserId) {
+        throw new SyncApiError(401, 'account_changed', 'Signed-in account changed during sync');
+      }
+      response = await attempt(fresh);
+    }
   }
   if (!response.ok) throw await errorFrom(response);
   return (await response.json()) as T;
 }
 
-const post = <T>(path: string, body: unknown): Promise<T> => call<T>(path, { method: 'POST', body: JSON.stringify(body) });
+const post = <T>(path: string, body: unknown, expectedUserId?: string | null): Promise<T> =>
+  call<T>(path, { method: 'POST', body: JSON.stringify(body) }, expectedUserId);
 
-export const fetchStatus = (): Promise<StatusResponse> => call('status/');
+export const fetchStatus = (expectedUserId?: string | null): Promise<StatusResponse> =>
+  call('status/', {}, expectedUserId);
 
-export const push = (items: PushItem[]): Promise<{ results: PushResult[] }> => post('push/', { items });
+export const push = (items: PushItem[], expectedUserId?: string | null): Promise<{ results: PushResult[] }> =>
+  post('push/', { items }, expectedUserId);
 
-export const requestUploadUrl = (body: UploadRequest): Promise<UploadUrlResponse> => post('screenshots/upload-url/', body);
+export const requestUploadUrl = (body: UploadRequest, expectedUserId?: string | null): Promise<UploadUrlResponse> =>
+  post('screenshots/upload-url/', body, expectedUserId);
 
-export const commitUpload = (clientId: string): Promise<{ status: string; screenshot: ServerScreenshot }> =>
-  post('screenshots/commit/', { client_id: clientId });
+export const commitUpload = (
+  clientId: string,
+  expectedUserId?: string | null,
+): Promise<{ status: string; screenshot: ServerScreenshot }> =>
+  post('screenshots/commit/', { client_id: clientId }, expectedUserId);
 
-export function fetchChanges(since: string | null, limit = 200): Promise<ChangesResponse> {
+export function fetchChanges(
+  since: string | null,
+  limit = 200,
+  expectedUserId?: string | null,
+): Promise<ChangesResponse> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (since) params.set('since', since);
-  return call(`changes/?${params.toString()}`);
+  return call(`changes/?${params.toString()}`, {}, expectedUserId);
 }
 
-export function fetchContent(platform: string, contentId: string): Promise<{ items: ServerItem[] }> {
+export function fetchContent(
+  platform: string,
+  contentId: string,
+  expectedUserId?: string | null,
+): Promise<{ items: ServerItem[] }> {
   const params = new URLSearchParams({ platform, content_id: contentId });
-  return call(`content/?${params.toString()}`);
+  return call(`content/?${params.toString()}`, {}, expectedUserId);
 }
 
-export const fetchImageUrl = (clientId: string): Promise<{ image_url: string; expires_in: number }> =>
-  call(`screenshots/${encodeURIComponent(clientId)}/image-url/`);
+export const fetchImageUrl = (
+  clientId: string,
+  expectedUserId?: string | null,
+): Promise<{ image_url: string; expires_in: number }> =>
+  call(`screenshots/${encodeURIComponent(clientId)}/image-url/`, {}, expectedUserId);
 
 /** PUT the image to its presigned URL (the bucket, not our API: no auth header). */
 export async function putObject(url: string, headers: Record<string, string>, blob: Blob): Promise<void> {

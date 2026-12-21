@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiAuthError, ApiLimitError, streamChat } from './client';
+import { ApiAuthError, ApiLimitError, registerTokenRefresher, streamChat } from './client';
 import { checkStream, replayChunks, SAMPLE_REQUEST, type FixtureExpectation } from './chatReplay';
 
 const CONTRACT_DIR = resolve(fileURLToPath(new URL('../../../contracts/chat/v1', import.meta.url)));
@@ -42,6 +42,7 @@ function sha256(bytes: Buffer): string {
 }
 
 afterEach(() => {
+  registerTokenRefresher(null);
   vi.unstubAllGlobals();
 });
 
@@ -114,6 +115,65 @@ describe('streamChat mutual exclusivity and HTTP errors', () => {
     await expect(
       streamChat(SAMPLE_REQUEST, { onToken: vi.fn(), onError: vi.fn() }, 'expired-token'),
     ).rejects.toBeInstanceOf(ApiAuthError);
+  });
+
+  it('refreshes once via the registered token refresher on 401 and retries streamChat cleanly', async () => {
+    const refresher = vi.fn(async (failedToken?: string) => {
+      expect(failedToken).toBe('expired-token');
+      return 'fresh-token';
+    });
+    registerTokenRefresher(refresher);
+
+    const seenAuthHeaders: string[] = [];
+    vi.stubGlobal('fetch', async (_input: string | URL, init?: RequestInit) => {
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+      seenAuthHeaders.push(auth);
+      if (auth !== 'Bearer fresh-token') return new Response('', { status: 401 });
+      return new Response('data: "Recovered"\n\ndata: [DONE]\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    });
+
+    const tokens: string[] = [];
+    const errors: string[] = [];
+    let completions = 0;
+
+    const completed = await streamChat(
+      SAMPLE_REQUEST,
+      {
+        onToken: (t) => tokens.push(t),
+        onError: (e) => errors.push(e),
+        onComplete: () => {
+          completions += 1;
+        },
+      },
+      'expired-token',
+    );
+
+    expect(completed).toBe(true);
+    expect(refresher).toHaveBeenCalledTimes(1);
+    expect(seenAuthHeaders).toEqual(['Bearer expired-token', 'Bearer fresh-token']);
+    expect(tokens).toEqual(['Recovered']);
+    expect(errors).toEqual([]);
+    expect(completions).toBe(1);
+  });
+
+  it('throws ApiAuthError without looping when the registered refresher returns null', async () => {
+    const refresher = vi.fn(async () => null);
+    registerTokenRefresher(refresher);
+
+    let fetchCalls = 0;
+    vi.stubGlobal('fetch', async () => {
+      fetchCalls += 1;
+      return new Response('', { status: 401 });
+    });
+
+    await expect(
+      streamChat(SAMPLE_REQUEST, { onToken: vi.fn(), onError: vi.fn() }, 'expired-token'),
+    ).rejects.toBeInstanceOf(ApiAuthError);
+    expect(refresher).toHaveBeenCalledTimes(1);
+    expect(fetchCalls).toBe(1);
   });
 
   it('throws ApiLimitError on structured 429 before streaming', async () => {

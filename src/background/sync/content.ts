@@ -13,13 +13,17 @@ import { exclusive } from './lock';
 
 const IMAGE_CONCURRENCY = 3;
 
-async function downloadImages(ref: ContentRef, known: Map<string, string>): Promise<boolean> {
+async function downloadImages(
+  ref: ContentRef,
+  known: Map<string, string>,
+  expectedUserId?: string | null,
+): Promise<boolean> {
   const queue = await screenshotsWithoutImage(ref);
   let stored = false;
   const worker = async () => {
     for (let shot = queue.shift(); shot; shot = queue.shift()) {
       try {
-        const url = known.get(shot.clientId) ?? (await fetchImageUrl(shot.clientId)).image_url;
+        const url = known.get(shot.clientId) ?? (await fetchImageUrl(shot.clientId, expectedUserId)).image_url;
         if (await storeScreenshotImage(shot.clientId, await getObject(url))) stored = true;
       } catch (error) {
         console.warn(`Clip Insights sync: could not download screenshot ${shot.clientId}`, error);
@@ -41,7 +45,7 @@ export async function openContent(ref: ContentRef): Promise<OpenContentResult> {
   let changed = false;
   let imageUrls = new Map<string, string>();
   try {
-    const { items } = await fetchContent(ref.platform, ref.contentId);
+    const { items } = await fetchContent(ref.platform, ref.contentId, state.owner);
     await exclusive(async () => {
       const applied = await applyServerItems(items, Date.now(), true);
       const removed = await removeMissingSynced(ref, items);
@@ -52,6 +56,6 @@ export async function openContent(ref: ContentRef): Promise<OpenContentResult> {
   } catch (error) {
     console.warn('Clip Insights sync: could not refresh this video from the server', error);
   }
-  if (await downloadImages(ref, imageUrls)) changed = true;
+  if (await downloadImages(ref, imageUrls, state.owner)) changed = true;
   return { changed };
 }

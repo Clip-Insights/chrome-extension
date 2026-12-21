@@ -49,11 +49,13 @@ export interface PlanLimits {
   max_note_chars: number;
   max_notes_per_video: number;
   max_screenshots_per_video: number;
+  /** Whether the plan grants cloud sync (`Plan.cloud_sync` on the backend). */
+  cloud_sync: boolean;
 }
 
 /** The logged-in user's account details (`GET /api/account/profile/`). */
 export interface UserProfile {
-  id: number;
+  id: string;
   email: string;
   name: string;
 }
@@ -100,7 +102,7 @@ function authHeaders(accessToken?: string | null): Record<string, string> {
   return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
 }
 
-type TokenRefresher = () => Promise<string | null>;
+type TokenRefresher = (failedAccessToken?: string) => Promise<string | null>;
 let tokenRefresher: TokenRefresher | null = null;
 
 /**
@@ -108,7 +110,7 @@ let tokenRefresher: TokenRefresher | null = null;
  * token after a 401. Registered as a callback to keep this module free of an
  * import cycle with the session module.
  */
-export function registerTokenRefresher(refresher: TokenRefresher): void {
+export function registerTokenRefresher(refresher: TokenRefresher | null): void {
   tokenRefresher = refresher;
 }
 
@@ -125,7 +127,7 @@ async function fetchWithAuth(url: string, init: RequestInit, accessToken: string
 
   let response = await request(accessToken);
   if (response.status === 401 && tokenRefresher) {
-    const freshToken = await tokenRefresher();
+    const freshToken = await tokenRefresher(accessToken);
     if (freshToken) response = await request(freshToken);
   }
   return response;
@@ -201,15 +203,33 @@ export function googleLogin(idToken: string): Promise<{ ok: boolean; data: Login
   }).then(async (r) => ({ ok: r.ok, data: (await r.json()) as LoginResponse }));
 }
 
-export async function refreshAccessToken(refresh: string): Promise<string | null> {
+export type RefreshTokenOutcome =
+  | { ok: true; access: string }
+  | {
+      ok: false;
+      /** True when the server explicitly rejected the refresh token (400/401/403). */
+      rejected: boolean;
+    };
+
+export async function requestAccessTokenRefresh(refresh: string): Promise<RefreshTokenOutcome> {
   const response = await fetch(`${API_URL}/api/account/refresh-token/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh }),
   });
-  if (!response.ok) return null;
-  const data = (await response.json()) as { access: string };
-  return data.access;
+  if (!response.ok) {
+    return { ok: false, rejected: response.status === 400 || response.status === 401 || response.status === 403 };
+  }
+  const data = (await response.json().catch(() => ({}))) as { access?: unknown };
+  if (typeof data.access !== 'string' || !data.access) {
+    return { ok: false, rejected: false };
+  }
+  return { ok: true, access: data.access };
+}
+
+export async function refreshAccessToken(refresh: string): Promise<string | null> {
+  const outcome = await requestAccessTokenRefresh(refresh);
+  return outcome.ok ? outcome.access : null;
 }
 
 export async function fetchSummary(
