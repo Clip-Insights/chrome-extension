@@ -187,14 +187,16 @@ export function snapshotSyncedKeys(ref: ContentRef): Promise<Set<string>> {
 /**
  * After a full `content/` fetch: delete local `synced` records of this content
  * the server no longer has (deleted elsewhere, tombstone since purged).
- * When `eligibleKeys` is supplied (from `snapshotSyncedKeys` before the fetch),
- * only records that were already `synced` at that exact `updatedAt` are eligible
- * for removal, protecting records settled by a concurrent outbox push/upload.
+ * `eligibleKeys` is required and must come from `snapshotSyncedKeys` taken
+ * before the fetch: only records that were already `synced` at that exact
+ * `updatedAt` are eligible for removal. Without it, a note that settled from
+ * `pending` to `synced` during an in-flight push would look server-deleted and
+ * be removed, so there is deliberately no way to omit it.
  */
 export function removeMissingSynced(
   ref: ContentRef,
   live: readonly ServerItem[],
-  eligibleKeys?: ReadonlySet<string>,
+  eligibleKeys: ReadonlySet<string>,
 ): Promise<boolean> {
   const clientIds = new Set(live.map((i) => i.client_id).filter((id): id is string => id !== null));
   const kinds = new Set(live.filter((i) => i.client_id === null).map((i) => i.type));
@@ -205,7 +207,7 @@ export function removeMissingSynced(
       const records = await promisifyRequest(store.index(CLIP_INDEX.byContent).getAll(contentKey(ref)) as IDBRequest<AnyRecord[]>);
       for (const record of records) {
         if (record.syncStatus !== 'synced' || record.deleted || record.id === undefined) continue;
-        if (eligibleKeys && !eligibleKeys.has(syncedSnapshotKey(name, record.id, record.updatedAt))) continue;
+        if (!eligibleKeys.has(syncedSnapshotKey(name, record.id, record.updatedAt))) continue;
         const kept = INSIGHT_STORES.includes(name)
           ? kinds.has(KIND_FOR_INSIGHT_STORE[name as keyof typeof KIND_FOR_INSIGHT_STORE])
           : clientIds.has((record as NoteRecord).clientId);
