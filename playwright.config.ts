@@ -7,6 +7,7 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['isolated/**'],
   // Every test launches a fresh Chrome profile and loads a YouTube video.
   timeout: 120_000,
   expect: { timeout: 15_000 },

@@ -20,8 +20,9 @@ npm run dev         # Vite dev server
 npm run build       # tsc --noEmit && vite build  (must pass before done)
 npm run typecheck   # tsc --noEmit
 npm run test        # vitest run
-npm run test:watch  # vitest watch
-npm run test:e2e    # build + Playwright on real YouTube (needs Chrome + network)
+npm run test:watch          # vitest watch
+npm run test:e2e            # build + Playwright on real YouTube (needs Chrome + network)
+npm run test:e2e:isolated   # build + verify-artifact + offline Playwright (needs Chrome, zero network)
 ```
 
 Load the unpacked build from `dist/` at `chrome://extensions`. **After every rebuild, click Reload on the extension** — Chrome serves a stale build otherwise (this is the usual cause of "old icons/styles still showing").

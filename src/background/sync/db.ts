@@ -158,11 +158,44 @@ export function applyServerItems(items: readonly ServerItem[], now: number, resi
   });
 }
 
+function syncedSnapshotKey(store: ClipStoreName, id: number, updatedAt: number): string {
+  return `${store}:${id}:${updatedAt}`;
+}
+
+/**
+ * Snapshot the live `synced` records currently stored for `ref`, keyed by
+ * `(store, id, updatedAt)`. Pass this to `removeMissingSynced` after
+ * `fetchContent()` so records that transitioned from `pending` to `synced`
+ * (or were edited and re-synced) while `content/` was in flight are never
+ * mistaken for server-deleted rows.
+ */
+export function snapshotSyncedKeys(ref: ContentRef): Promise<Set<string>> {
+  return withClipStore(ALL_CLIP_STORES, 'readonly', async (tx) => {
+    const keys = new Set<string>();
+    for (const name of ALL_CLIP_STORES) {
+      const store = tx.objectStore(name);
+      const records = await promisifyRequest(store.index(CLIP_INDEX.byContent).getAll(contentKey(ref)) as IDBRequest<AnyRecord[]>);
+      for (const record of records) {
+        if (record.syncStatus !== 'synced' || record.deleted || record.id === undefined) continue;
+        keys.add(syncedSnapshotKey(name, record.id, record.updatedAt));
+      }
+    }
+    return keys;
+  });
+}
+
 /**
  * After a full `content/` fetch: delete local `synced` records of this content
  * the server no longer has (deleted elsewhere, tombstone since purged).
+ * When `eligibleKeys` is supplied (from `snapshotSyncedKeys` before the fetch),
+ * only records that were already `synced` at that exact `updatedAt` are eligible
+ * for removal, protecting records settled by a concurrent outbox push/upload.
  */
-export function removeMissingSynced(ref: ContentRef, live: readonly ServerItem[]): Promise<boolean> {
+export function removeMissingSynced(
+  ref: ContentRef,
+  live: readonly ServerItem[],
+  eligibleKeys?: ReadonlySet<string>,
+): Promise<boolean> {
   const clientIds = new Set(live.map((i) => i.client_id).filter((id): id is string => id !== null));
   const kinds = new Set(live.filter((i) => i.client_id === null).map((i) => i.type));
   return withClipStore(ALL_CLIP_STORES, 'readwrite', async (tx) => {
@@ -172,6 +205,7 @@ export function removeMissingSynced(ref: ContentRef, live: readonly ServerItem[]
       const records = await promisifyRequest(store.index(CLIP_INDEX.byContent).getAll(contentKey(ref)) as IDBRequest<AnyRecord[]>);
       for (const record of records) {
         if (record.syncStatus !== 'synced' || record.deleted || record.id === undefined) continue;
+        if (eligibleKeys && !eligibleKeys.has(syncedSnapshotKey(name, record.id, record.updatedAt))) continue;
         const kept = INSIGHT_STORES.includes(name)
           ? kinds.has(KIND_FOR_INSIGHT_STORE[name as keyof typeof KIND_FOR_INSIGHT_STORE])
           : clientIds.has((record as NoteRecord).clientId);

@@ -2,7 +2,15 @@ import type { ContentRef } from '@/core/storage/recordRules';
 import { readSyncState } from '@/core/sync/state';
 import type { OpenContentResult } from '@/core/sync/messages';
 import { fetchContent, fetchImageUrl, getObject } from './api';
-import { applyServerItems, getAccess, putAccess, removeMissingSynced, screenshotsWithoutImage, storeScreenshotImage } from './db';
+import {
+  applyServerItems,
+  getAccess,
+  putAccess,
+  removeMissingSynced,
+  screenshotsWithoutImage,
+  snapshotSyncedKeys,
+  storeScreenshotImage,
+} from './db';
 import { exclusive } from './lock';
 
 /**
@@ -45,10 +53,11 @@ export async function openContent(ref: ContentRef): Promise<OpenContentResult> {
   let changed = false;
   let imageUrls = new Map<string, string>();
   try {
+    const syncedBeforeFetch = await snapshotSyncedKeys(ref);
     const { items } = await fetchContent(ref.platform, ref.contentId, state.owner);
     await exclusive(async () => {
       const applied = await applyServerItems(items, Date.now(), true);
-      const removed = await removeMissingSynced(ref, items);
+      const removed = await removeMissingSynced(ref, items, syncedBeforeFetch);
       await putAccess({ platform: ref.platform, contentId: ref.contentId, lastOpenedAt: now, evicted: false });
       changed = applied.changed.size > 0 || removed;
       imageUrls = applied.imageUrls;

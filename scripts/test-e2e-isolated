@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[[ -f node_modules/.package-lock.json ]] || {
+  echo 'Missing dependencies. Run ./scripts/bootstrap.' >&2
+  exit 2
+}
+
+unset VITE_API_URL VITE_WEB_APP_URL VITE_TOKEN_SECRET VITE_GOOGLE_EXTENSION_CLIENT_ID NODE_OPTIONS
+export VITE_API_URL=https://api.e2e.invalid
+export VITE_WEB_APP_URL=https://app.e2e.invalid
+export VITE_TOKEN_SECRET=synthetic-validation-only
+export VITE_GOOGLE_EXTENSION_CLIENT_ID=synthetic-validation-only.apps.invalid
+export TZ=UTC
+export npm_config_offline=true
+
+build_dir=""
+cleanup() {
+  if [[ -n "$build_dir" ]]; then
+    rm -rf "$build_dir"
+  fi
+}
+trap cleanup EXIT
+
+build_dir=$(mktemp -d)
+CI_EXTENSION_BUILD_DIR="$build_dir" npm run build
+node scripts/verify-artifact.mjs "$build_dir"
+E2E_EXTENSION_DIR="$build_dir" npx playwright test --config playwright.isolated.config.ts "$@"
