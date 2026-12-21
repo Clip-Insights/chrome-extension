@@ -13,11 +13,11 @@ interface ChatViewProps {
 export function ChatView({ chat, onClose }: ChatViewProps) {
   const [input, setInput] = useState('');
   const messagesRef = useRef<HTMLDivElement>(null);
+  const { prepareContext } = chat;
 
   useEffect(() => {
-    void chat.prepareContext();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void prepareContext();
+  }, [prepareContext]);
 
   useEffect(() => {
     const el = messagesRef.current;
