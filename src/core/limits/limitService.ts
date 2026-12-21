@@ -31,6 +31,7 @@ const OFFLINE_FALLBACK: PlanInfo = {
     max_note_chars: 500,
     max_notes_per_video: 10,
     max_screenshots_per_video: 10,
+    cloud_sync: false,
   },
   usage: null,
   isGuest: true,

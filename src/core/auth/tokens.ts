@@ -1,4 +1,4 @@
-import { refreshAccessToken } from '@/core/api/client';
+import { requestAccessTokenRefresh } from '@/core/api/client';
 import { clearTokens, getToken, storeToken } from './tokenStore';
 
 /**
@@ -38,19 +38,47 @@ export function tokenUserId(token: string | null): string | null {
 
 let refreshing: Promise<boolean> | null = null;
 
-/** Swap the refresh token for a new access token. Concurrent callers share one request. */
-export function tryRefresh(): Promise<boolean> {
-  refreshing ??= (async () => {
+/**
+ * Swap the refresh token for a new access token. Concurrent callers share one
+ * request; if `failedAccessToken` was already superseded by a fresher stored
+ * access token, skip the redundant refresh. Clears stored tokens when the
+ * refresh token is expired or rejected by the server so the app returns to
+ * sign-in cleanly.
+ */
+export async function tryRefresh(failedAccessToken?: string): Promise<boolean> {
+  if (refreshing) return refreshing;
+  if (failedAccessToken) {
+    const currentAccess = await getToken('access');
+    if (currentAccess && currentAccess !== failedAccessToken && !isTokenExpired(currentAccess)) {
+      return true;
+    }
+    if (refreshing) return refreshing;
+  }
+  const run = (async () => {
+    if (failedAccessToken) {
+      const currentAccess = await getToken('access');
+      if (currentAccess && currentAccess !== failedAccessToken && !isTokenExpired(currentAccess)) {
+        return true;
+      }
+    }
     const refresh = await getToken('refresh');
     if (!refresh) return false;
-    const access = await refreshAccessToken(refresh);
-    if (!access) return false;
-    await storeToken('access', access);
+    if (isTokenExpired(refresh)) {
+      await clearTokens();
+      return false;
+    }
+    const outcome = await requestAccessTokenRefresh(refresh);
+    if (!outcome.ok) {
+      if (outcome.rejected) await clearTokens();
+      return false;
+    }
+    await storeToken('access', outcome.access);
     return true;
   })().finally(() => {
-    refreshing = null;
+    if (refreshing === run) refreshing = null;
   });
-  return refreshing;
+  refreshing = run;
+  return run;
 }
 
 /** Current auth status, refreshing the access token when possible. */

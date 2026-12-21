@@ -48,8 +48,10 @@ describe('decideApply', () => {
     expect(decideApply(local('synced', 5), server('screenshot', 5), false)).toBe('keep');
   });
 
-  it('applies a newer server delete over older local edits', () => {
+  it('applies a newer server delete over older local edits, but keeps a strictly newer local edit over a stale server delete', () => {
     expect(decideApply(local('pending', 4), server('note', 5, true), true)).toBe('remove');
+    expect(decideApply(local('pending', 10), server('note', 5, true), true)).toBe('keep');
+    expect(decideApply(local('error', 10), server('summary', 5, true), true)).toBe('keep');
   });
 
   it('lets a screenshot delete win on either side, whatever the clocks', () => {
@@ -161,11 +163,15 @@ describe('pushOutcome', () => {
 });
 
 describe('shouldSend', () => {
-  it('sends everything while enabled and only deletes while read-only', () => {
+  it('sends everything while enabled, only deletes while read-only, and nothing when unavailable or signed_out', () => {
     expect(shouldSend('enabled', { deleted: false })).toBe(true);
+    expect(shouldSend('enabled', { deleted: true })).toBe(true);
     expect(shouldSend('read_only', { deleted: false })).toBe(false);
     expect(shouldSend('read_only', { deleted: true })).toBe(true);
+    expect(shouldSend('unavailable', { deleted: false })).toBe(false);
     expect(shouldSend('unavailable', { deleted: true })).toBe(false);
+    expect(shouldSend('signed_out', { deleted: false })).toBe(false);
+    expect(shouldSend('signed_out', { deleted: true })).toBe(false);
   });
 });
 
@@ -214,10 +220,30 @@ describe('planTransition', () => {
     expect(plan).toMatchObject({ releaseToLocal: true, resetCursor: true, queueLocal: false });
   });
 
-  it('keeps synced data while read-only', () => {
-    expect(planTransition({ mode: 'enabled', owner: '1' }, { mode: 'read_only', owner: '1' })).toMatchObject({
-      releaseToLocal: false,
+  it('keeps synced data while read-only and never drops the account', () => {
+    expect(planTransition({ mode: 'enabled', owner: '1' }, { mode: 'read_only', owner: '1' })).toEqual({
+      dropPreviousAccount: false,
       queueLocal: false,
+      releaseToLocal: false,
+      resetCursor: false,
+    });
+  });
+
+  it('releases to local (never wiping live records) if a paid syncing plan turns unavailable', () => {
+    expect(planTransition({ mode: 'enabled', owner: '1' }, { mode: 'unavailable', owner: '1' })).toEqual({
+      dropPreviousAccount: false,
+      queueLocal: false,
+      releaseToLocal: true,
+      resetCursor: true,
+    });
+  });
+
+  it('does not drop data or queue uploads when signing out to guest mode', () => {
+    expect(planTransition({ mode: 'enabled', owner: '1' }, { mode: 'signed_out', owner: null })).toEqual({
+      dropPreviousAccount: false,
+      queueLocal: false,
+      releaseToLocal: false,
+      resetCursor: false,
     });
   });
 });

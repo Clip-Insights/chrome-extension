@@ -28,13 +28,14 @@ function makePlan(overrides: Partial<PlanLimits> = {}): PlanLimits {
     max_note_chars: 1000,
     max_notes_per_video: 100,
     max_screenshots_per_video: 40,
+    cloud_sync: false,
     ...overrides,
   };
 }
 
-function makeMyPlan(): MyPlanResponse {
+function makeMyPlan(overrides: Partial<PlanLimits> = {}): MyPlanResponse {
   return {
-    plan: makePlan(),
+    plan: makePlan(overrides),
     usage: {
       summary: { used: 1, limit: 5, remaining: 4, resets_at: null },
       chat: { used: 0, limit: 15, remaining: 15, resets_at: null },
@@ -101,6 +102,90 @@ describe('getPlanInfo', () => {
     expect(info.isGuest).toBe(true);
     expect(info.limits.max_note_chars).toBe(500);
     expect(info.limits.daily_summaries).toBe(0);
+    expect(info.limits.cloud_sync).toBe(false);
+  });
+});
+
+describe('getPlanInfo capability matrix (guest, Free, paid with sync disabled, downgraded)', () => {
+  it('1. Guest (signed out): returns guest plan with cloud_sync disabled and no AI usage', async () => {
+    vi.mocked(getValidAccessToken).mockResolvedValue(null);
+    vi.mocked(fetchPlans).mockResolvedValue([
+      makePlan({ slug: 'guest', name: 'Guest', daily_summaries: 0, daily_chat_messages: 0, cloud_sync: false }),
+      makePlan({ slug: 'free', name: 'Free', cloud_sync: false }),
+      makePlan({ slug: 'pro', name: 'Pro', monthly_price_usd: 9.99, cloud_sync: true }),
+    ]);
+
+    const info = await getPlanInfo();
+    expect(info.isGuest).toBe(true);
+    expect(info.usage).toBeNull();
+    expect(info.limits.slug).toBe('guest');
+    expect(info.limits.cloud_sync).toBe(false);
+    expect(fetchMyPlan).not.toHaveBeenCalled();
+  });
+
+  it('2. Free: returns Free plan with cloud_sync: false and live usage counters', async () => {
+    vi.mocked(getValidAccessToken).mockResolvedValue('free-token');
+    vi.mocked(fetchMyPlan).mockResolvedValue(makeMyPlan({ slug: 'free', name: 'Free', monthly_price_usd: 0, cloud_sync: false }));
+
+    const info = await getPlanInfo();
+    expect(info.isGuest).toBe(false);
+    expect(info.limits.slug).toBe('free');
+    expect(info.limits.cloud_sync).toBe(false);
+    expect(info.usage).not.toBeNull();
+  });
+
+  it('3. Paid plan with sync disabled: preserves returned cloud_sync flag without hardcoding by plan slug', async () => {
+    vi.mocked(getValidAccessToken).mockResolvedValue('pro-token');
+    vi.mocked(fetchMyPlan).mockResolvedValue(
+      makeMyPlan({
+        slug: 'pro',
+        name: 'Pro',
+        monthly_price_usd: 9.99,
+        daily_summaries: 100,
+        storage_limit_mb: 1024,
+        cloud_sync: false,
+      }),
+    );
+
+    const disabledInfo = await getPlanInfo();
+    expect(disabledInfo.isGuest).toBe(false);
+    expect(disabledInfo.limits.slug).toBe('pro');
+    expect(disabledInfo.limits.monthly_price_usd).toBe(9.99);
+    expect(disabledInfo.limits.daily_summaries).toBe(100);
+    expect(disabledInfo.limits.cloud_sync).toBe(false);
+
+    // Contrast: same paid plan when cloud_sync is true.
+    invalidatePlanInfo();
+    vi.mocked(fetchMyPlan).mockResolvedValue(
+      makeMyPlan({
+        slug: 'pro',
+        name: 'Pro',
+        monthly_price_usd: 9.99,
+        daily_summaries: 100,
+        storage_limit_mb: 1024,
+        cloud_sync: true,
+      }),
+    );
+    const enabledInfo = await getPlanInfo();
+    expect(enabledInfo.limits.cloud_sync).toBe(true);
+  });
+
+  it('4. Downgraded account: reflects cloud_sync: false after invalidation from a previously cached paid plan', async () => {
+    vi.mocked(getValidAccessToken).mockResolvedValue('user-token');
+    vi.mocked(fetchMyPlan).mockResolvedValueOnce(
+      makeMyPlan({ slug: 'pro', name: 'Pro', monthly_price_usd: 9.99, cloud_sync: true }),
+    );
+    const beforeDowngrade = await getPlanInfo();
+    expect(beforeDowngrade.limits.cloud_sync).toBe(true);
+
+    invalidatePlanInfo();
+    vi.mocked(fetchMyPlan).mockResolvedValueOnce(
+      makeMyPlan({ slug: 'free', name: 'Free', monthly_price_usd: 0, cloud_sync: false }),
+    );
+    const afterDowngrade = await getPlanInfo();
+    expect(afterDowngrade.isGuest).toBe(false);
+    expect(afterDowngrade.limits.slug).toBe('free');
+    expect(afterDowngrade.limits.cloud_sync).toBe(false);
   });
 });
 

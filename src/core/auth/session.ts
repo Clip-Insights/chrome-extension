@@ -54,4 +54,4 @@ export async function logout(): Promise<void> {
 
 // Let the API client recover from a 401 mid-session (token revoked or expired
 // despite the proactive check) by refreshing once and retrying the request.
-registerTokenRefresher(async () => ((await tryRefresh()) ? getToken('access') : null));
+registerTokenRefresher(async (failedToken) => ((await tryRefresh(failedToken)) ? getToken('access') : null));

@@ -134,7 +134,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
       headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${access}` },
     });
   let response = await attempt(token);
-  if (response.status === 401 && (await tryRefresh())) {
+  if (response.status === 401 && (await tryRefresh(token))) {
     const fresh = await getToken('access');
     if (fresh) response = await attempt(fresh);
   }
