@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-
+import { accountingWire } from '@/core/api/chatReplay';
 import { RenderUseChat, invalidatePlanInfo, showToast } from './chatHarness';
 import { buildHistory } from './useChat';
 
@@ -107,4 +107,18 @@ describe('useChat against pinned contracts/chat/v1 fixtures', () => {
     expect(showToast).toHaveBeenCalledWith('Connection interrupted before the answer finished.', 'error');
     expect(invalidatePlanInfo).toHaveBeenCalledTimes(1);
   });
+});
+
+it('preserves text, excludes the failed turn from history and refreshes usage after an accounting error', async () => {
+  vi.stubGlobal('fetch', async () => new Response(accountingWire, {
+    headers: { 'Content-Type': 'text/event-stream' },
+  }));
+  await RenderUseChat().send('Explain');
+  const state = RenderUseChat();
+  expect(state.sending).toBe(false);
+  expect(state.messages[1]).toEqual({
+    role: 'bot', content: 'Hi\nworld', status: 'interrupted', error: 'Could not record usage',
+  });
+  expect(buildHistory(state.messages)).toEqual([{ role: 'user', content: 'Explain' }]);
+  expect(invalidatePlanInfo).toHaveBeenCalledTimes(1);
 });

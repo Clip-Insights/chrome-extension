@@ -5,10 +5,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import pinned from '../../../contracts/chat/v1/manifest.json';
 import { casesV1, readCandidate } from './chatCandidate';
-import { checkStream } from './chatReplay';
+import { accountingWire as wire, checkStream } from './chatReplay';
 
 const accounting = 'accounting_error_after_tokens';
-const wire = 'data: "Hi"\n\ndata: "\\nworld"\n\ndata: Error: Could not record usage\n\n';
 let dir: string;
 
 function writeBundle(accountingWire = wire) {

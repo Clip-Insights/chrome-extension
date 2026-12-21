@@ -1,6 +1,9 @@
 import { expect, vi } from 'vitest';
 import { streamChat, type ChatRequest } from '@/core/api/client';
 
+// S3 added this case after the pinned S1 bundle.
+export const accountingWire = 'data: "Hi"\n\ndata: "\\nworld"\n\ndata: Error: Could not record usage\n\n';
+
 export interface FixtureExpectation {
   tokens: string[];
   answer: string;
