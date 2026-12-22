@@ -54,7 +54,7 @@ The backend owns the contracts. Update a pin only from a reviewed backend revisi
 | Retention deletes only `local` records | `src/core/storage/retention.ts` | `src/core/storage/retention.test.ts` |
 | Tokens never use page-readable storage | `src/core/auth/tokenStore.ts` | `src/architecture.test.ts`, `scripts/check-boundaries.mjs` |
 
-[scripts/factory/governance.json](./scripts/factory/governance.json) maps the critical scenarios to these tests, and `./scripts/verify` fails if one of the files disappears.
+[scripts/factory/governance.json](./scripts/factory/governance.json) maps the critical scenarios to these tests, and `./scripts/verify` fails if a scenario or one of the files disappears.
 
 ## Ownership
 
