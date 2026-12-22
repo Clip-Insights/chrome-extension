@@ -26,9 +26,16 @@ export class Hold extends Error {}
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
+function cleanGitEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+}
+
 function git(args, repo = ROOT) {
   try {
-    return { ok: true, out: execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) };
+    return {
+      ok: true,
+      out: execFileSync('git', args, { cwd: repo, env: cleanGitEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+    };
   } catch {
     return { ok: false, out: '' };
   }

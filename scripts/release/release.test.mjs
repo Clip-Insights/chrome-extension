@@ -24,7 +24,8 @@ import {
 import { ZipError, readZip, writeZip } from './zip.mjs';
 
 const WORKFLOWS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.github', 'workflows');
-const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const cleanGitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+const sh = (cwd, ...args) => execFileSync('git', args, { cwd, env: cleanGitEnv(), encoding: 'utf8' }).trim();
 
 function write(root, rel, content) {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -272,6 +273,37 @@ describe('release gate', () => {
     for (const badId of [null, 0, -1, '5']) {
       assert.throws(() => gate(b, runsFor(b, { id: badId }), opts()), /invalid run id/);
     }
+  });
+
+  it('does not mutate an ambient GIT_DIR from a linked worktree', () => {
+    const outer = temp('clip-ambient-wt-');
+    const mainRepo = join(outer, 'main');
+    const wt = join(outer, 'wt');
+    sh(outer, '-c', 'init.defaultBranch=main', 'init', '-q', mainRepo);
+    sh(mainRepo, 'config', 'user.name', 'Original Dev');
+    sh(mainRepo, 'config', 'user.email', 'orig@example.invalid');
+    write(mainRepo, 'README.md', 'hi\n');
+    sh(mainRepo, 'add', 'README.md');
+    sh(mainRepo, 'commit', '-qm', 'init');
+    sh(mainRepo, 'worktree', 'add', '-q', '-b', 'wt', wt);
+    const wtGitDir = sh(wt, 'rev-parse', '--absolute-git-dir');
+    const configPath = join(mainRepo, '.git', 'config');
+    const before = readFileSync(configPath);
+    const prevGitDir = process.env.GIT_DIR;
+    const prevWorkTree = process.env.GIT_WORK_TREE;
+    process.env.GIT_DIR = wtGitDir;
+    process.env.GIT_WORK_TREE = wt;
+    try {
+      const inner = makeRepo();
+      const result = gate(inner.b, runsFor(inner.b), { ref: 'main', repo: inner.root });
+      assert.equal(result.source_sha, inner.b);
+    } finally {
+      if (prevGitDir === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = prevGitDir;
+      if (prevWorkTree === undefined) delete process.env.GIT_WORK_TREE;
+      else process.env.GIT_WORK_TREE = prevWorkTree;
+    }
+    assert.deepEqual(readFileSync(configPath), before);
   });
 });
 
