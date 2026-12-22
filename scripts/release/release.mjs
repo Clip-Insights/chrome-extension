@@ -78,6 +78,15 @@ export function pack(buildDir) {
   return writeZip(files.map((name) => [name, readFileSync(join(buildDir, name))]));
 }
 
+/** Every http(s) origin written out in the text, parsed the way a browser would. */
+function originsIn(text) {
+  const found = new Set();
+  for (const [url] of text.matchAll(/\bhttps?:\/\/[^\s"'`<>\\()[\]{},;/?#]+/gi)) {
+    if (URL.canParse(url)) found.add(new URL(url).origin);
+  }
+  return found;
+}
+
 /** Read a file as committed at the SHA, so local edits cannot change the evidence. */
 function atRevision(sha, path, repo) {
   const result = git(['show', `${sha}:${path}`], repo);
@@ -128,7 +137,8 @@ export function qualify(zip, sha, { policy = POLICY, repo = ROOT } = {}) {
 
   for (const name of names) {
     const segments = name.split('/');
-    const isForbidden = (p) => (p.endsWith('/') ? segments.slice(0, -1).includes(p.slice(0, -1)) : segments.includes(p));
+    // `src/dev/` matches that whole folder path at any depth; a name without a slash matches a file or folder.
+    const isForbidden = (p) => (p.endsWith('/') ? `/${name}`.includes(`/${p}`) : segments.includes(p));
     if (rules.forbidden_paths.some(isForbidden) || segments.some((s) => s === '.env' || s.startsWith('.env.'))) {
       fail(`test-only or local path packaged: ${name}`);
     }
@@ -142,9 +152,15 @@ export function qualify(zip, sha, { policy = POLICY, repo = ROOT } = {}) {
     const hits = text.filter(([, body]) => body.includes(marker)).map(([name]) => name);
     if (hits.length) fail(`test or development marker ${JSON.stringify(marker)} in ${hits.join(', ')}`);
   }
-  const bundle = text.map(([, body]) => body).join('\n');
+  const approved = new Set([...rules.approved_api_origins, ...rules.approved_web_app_origins]);
+  for (const [name, body] of text) {
+    for (const origin of originsIn(body)) {
+      if (/clipinsights|\.run\.app/.test(origin) && !approved.has(origin)) fail(`unapproved origin ${origin} in ${name}`);
+    }
+  }
+  const builtIn = originsIn(text.filter(([name]) => name.endsWith('.js')).map(([, body]) => body).join('\n'));
   const origins = (key, label) => {
-    const found = rules[key].filter((origin) => bundle.includes(origin));
+    const found = rules[key].filter((origin) => builtIn.has(origin));
     if (!found.length) fail(`no approved ${label} origin (${rules[key].join(', ')}) is built in`);
     return found;
   };

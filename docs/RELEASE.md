@@ -29,12 +29,12 @@ The release candidate workflow runs on the exact SHA of a successful `Verify` pu
 1. `release.mjs gate` refuses the SHA unless it is the current tip of `main` (resolved via the GitHub ref API into `refs/release/main`) and the latest `extension-verify` and `extension-e2e-isolated` runs from GitHub Actions on that SHA completed successfully. A failed or queued re-run after a success holds the release. Missing, pending or same-named checks from another app also hold it.
 2. The build uses the release configuration from the environment's variables `EXTENSION_API_URL`, `EXTENSION_WEB_APP_URL`, `EXTENSION_TOKEN_SECRET` and `EXTENSION_GOOGLE_CLIENT_ID`. These values ship inside the package, so they are not secrets. Until the owner sets them, the job holds. A PR build with `*.invalid` settings is disposable and can never pass qualification.
 3. `release.mjs pack` writes a deterministic ZIP: sorted entries, fixed timestamps and permissions. The same build output always has the same SHA-256. Source maps stay in the package because CRXJS lists some of them as web-accessible resources.
-4. `release.mjs qualify` reads the archive strictly. It refuses unsafe or duplicate paths, symlinks, encryption and corrupt data. Then it runs the existing [verify-artifact](../scripts/verify-artifact.mjs) checks on the extracted files, including MV3, packaged entries and the exact permission and match lists. It also checks that:
+4. `release.mjs qualify` reads the archive strictly. It refuses unsafe or duplicate paths, symlinks, encryption and corrupt data. Then it runs the existing [verify-artifact](../scripts/verify-artifact.mjs) checks on the extracted files, including MV3, packaged entries and the exact permission and match lists, with no optional permissions. It also checks that:
    - the manifest version equals `package.json` at the SHA, is higher than the published version, and has release notes in `docs/releases/v<version>.md`;
    - the manifest has no `update_url` or `key`;
-   - there are no `e2e/`, `src/dev/`, `.env`, TypeScript or test files;
+   - there are no files under an `e2e/` or `src/dev/` path, and no `.env`, TypeScript or test files;
    - there are no development markers (`.invalid`, `synthetic-validation-only`, `localhost`, `127.0.0.1`, the CRXJS dev client);
-   - an approved production API and web app origin are built in.
+   - an approved production API and web app origin are built into the scripts. Origins are compared whole, so `https://<approved host>.example` does not count, and any other `clipinsights` or `run.app` origin is refused.
 5. `release.mjs evidence` writes `release-evidence.json` with the source SHA, required check run IDs, Node, npm and prek pins, the `package-lock.json` digest, the contract tree digest, the archive digest, version and permissions, the target, and the previous known-good release.
 
 Download `release-candidate-<sha>`. Upload only the ZIP whose SHA-256 matches `artifact.sha256`. After the store accepts it, record the version, digest, SHA and date in `policy.json` under `previous_release` in a reviewed PR.

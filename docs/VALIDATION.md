@@ -37,7 +37,7 @@ Verification groups (`scripts/check`):
 - `manifest_version` is `3`.
 - `background.service_worker` is present and references an existing bundled `assets/sw.ts-*.js` file.
 - `src/storage-frame/index.html`, all `content_scripts` JS/CSS files, `icons`/`action.default_icon` files, and `web_accessible_resources` assets are packaged.
-- Exact `permissions` (`identity`, `storage`, `unlimitedStorage`, `alarms`), `host_permissions` (`https://www.youtube.com/*`, `https://*.s3.eu-central-003.backblazeb2.com/*`), `content_scripts` `matches` (`https://www.youtube.com/*`), and `web_accessible_resources` `matches` (`https://www.youtube.com/*`).
+- Exact `permissions` (`identity`, `storage`, `unlimitedStorage`, `alarms`), `host_permissions` (`https://www.youtube.com/*`, `https://*.s3.eu-central-003.backblazeb2.com/*`), no `optional_permissions` or `optional_host_permissions`, `content_scripts` `matches` (`https://www.youtube.com/*`), and `web_accessible_resources` `matches` (`https://www.youtube.com/*`).
 
 Vitest `*.test.ts` covers pure logic in Node. Browser APIs, IndexedDB, migration, rendering, and YouTube need E2E coverage in `e2e/`. `npm run test:e2e` builds and uses installed Chrome and YouTube. Select a case with `npx playwright test -g 'name'`. Page, consent, or network changes may cause environmental failures.
 

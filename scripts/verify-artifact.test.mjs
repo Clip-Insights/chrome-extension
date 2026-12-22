@@ -121,6 +121,21 @@ describe('verifyArtifact', () => {
     }
   });
 
+  for (const key of ['optional_permissions', 'optional_host_permissions']) {
+    it(`fails when ${key} asks for anything`, () => {
+      const requested = key === 'optional_permissions' ? ['tabs'] : ['https://*/*'];
+      const build = (value) => createValidFixture((m) => ({ ...m, [key]: value }));
+      const [added, empty] = [build(requested), build([])];
+      try {
+        assert.throws(() => verifyArtifact(added), new RegExp(key));
+        assert.equal(verifyArtifact(empty), 7);
+      } finally {
+        rmSync(added, { recursive: true, force: true });
+        rmSync(empty, { recursive: true, force: true });
+      }
+    });
+  }
+
   it('fails when a packaged asset referenced by the manifest is deleted', () => {
     const root = createValidFixture(undefined, ['fonts/inter.woff2']);
     try {

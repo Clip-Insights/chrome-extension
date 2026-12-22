@@ -188,11 +188,42 @@ describe('archive qualification', () => {
     failsWith(buildDir({ manifestOverrides: { update_url: 'https://example.invalid/u.xml' } }), 'must not set update_url');
     failsWith(buildDir({ manifestOverrides: { version: '4.1.1' } }), 'is not package.json 4.1.0');
     failsWith(buildDir({ extra: { 'e2e/isolated/fixture.js': '' } }), 'test-only or local path packaged: e2e/');
+    failsWith(buildDir({ extra: { 'src/dev/demo.js': '' } }), 'test-only or local path packaged: src/dev/');
+    failsWith(buildDir({ extra: { 'assets/src/dev/nested/demo.js': '' } }), 'test-only or local path packaged: assets/src/dev/');
+    failsWith(buildDir({ manifestOverrides: { optional_permissions: ['tabs'] } }), 'optional_permissions');
+    failsWith(buildDir({ manifestOverrides: { optional_host_permissions: ['https://*/*'] } }), 'optional_host_permissions');
     failsWith(buildDir({ extra: { 'src/core/api/env.ts': '' } }), 'file type not allowed');
     failsWith(buildDir({ extra: { '.env': 'VITE_API_URL=x' } }), 'test-only or local path packaged: .env');
     failsWith(buildDir({ extra: { '.env.production': 'VITE_API_URL=x' } }), 'test-only or local path packaged: .env.production');
     failsWith(buildDir({ extra: { 'assets/dev.js': 'fetch("http://localhost:5173")' } }), '"localhost"');
     failsWith(buildDir({ extra: { 'assets/x.js': 'const s="synthetic-validation-only"' } }), 'synthetic-validation-only');
+  });
+
+  it('allows names that only resemble a forbidden path', () => {
+    const extra = { 'src/development/a.js': '', 'src/devtools.js': '', 'dev/src/a.js': '' };
+    assert.deepEqual(run(buildDir({ extra })).failures, []);
+  });
+
+  it('accepts only the exact approved origins', () => {
+    const api = 'https://clipinsights-159611886407.europe-west1.run.app';
+    for (const lookalike of [
+      `${api}.staging.test`,
+      `${api}.`,
+      `${api}:8443`,
+      `${api}@evil.example`,
+      `${api}-staging.example`,
+      api.replace('https:', 'http:'),
+      'https://staging-159611886407.europe-west1.run.app',
+    ]) {
+      failsWith(buildDir({ apiOrigin: lookalike }), 'no approved API origin');
+    }
+    const approved = (extra) => run(buildDir({ extra })).failures;
+    assert.deepEqual(approved({ 'assets/a.js': `fetch("${api}/api/plans/?x=1")` }), []);
+    // A second backend next to the approved one is refused as well.
+    failsWith(buildDir({ extra: { 'assets/a.js': `fetch("${api}.staging.test/api/")` } }), `unapproved origin ${api}.staging.test`);
+    failsWith(buildDir({ extra: { 'assets/a.js': 'open("https://staging.clipinsights.org/x")' } }), 'unapproved origin https://staging.clipinsights.org');
+    // Text that is not executable code does not count as a built-in origin.
+    failsWith(buildDir({ apiOrigin: '', extra: { 'notes.json': `"${api}"` } }), 'no approved API origin');
   });
 
   it('requires a version above the published one and release notes at the SHA', () => {
