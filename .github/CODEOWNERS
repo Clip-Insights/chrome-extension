@@ -13,3 +13,6 @@
 /scripts/factory/governance.json @anaswaleedtahir @zubayr-ahmad
 /scripts/verify-artifact* @anaswaleedtahir
 /contracts/ @anaswaleedtahir
+/eslint.config.js @anaswaleedtahir
+/src/architecture.test.ts @anaswaleedtahir
+/src/core/storage/testing/clipDbSchemas.ts @anaswaleedtahir

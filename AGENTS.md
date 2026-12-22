@@ -50,7 +50,7 @@ The backend owns the contracts. Update a pin only from a reviewed backend revisi
 | An interrupted chat keeps its partial text, is marked interrupted, and reconciles usage with the server | `src/features/chat/useChat.ts` | `src/features/chat/useChat.test.ts`, `e2e/isolated/extension.spec.ts` (failed chat stream) |
 | The storage frame accepts only ports that pass the nonce handshake, and validates every operation's arguments | [ADR 0002](./docs/adr/0002-extension-origin-storage-frame.md), `src/core/storage/protocol.ts` | `src/core/storage/protocol.test.ts`, `src/background/storageNonce.test.ts`, `e2e/frame.spec.ts` |
 | An outbox result settles only if the record's `updatedAt` is still the one sent; pending and error records are never evicted | `src/background/sync/` | `src/background/sync/db.test.ts`, `src/background/sync/engine.test.ts`, `e2e/isolated/extension.spec.ts` (stale sync acknowledgement) |
-| `YouTubeNotesDatabase` is frozen; `ClipInsightsDB` changes only additively with a version bump | [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md) | `src/core/storage/legacy/mapping.test.ts`, `e2e/migration.spec.ts` |
+| `YouTubeNotesDatabase` is frozen; `ClipInsightsDB` changes only additively with a version bump | [ADR 0001](./docs/adr/0001-indexeddb-schema-compatibility.md) | `src/core/storage/clipDb.test.ts`, `src/core/storage/legacy/mapping.test.ts`, `e2e/migration.spec.ts` |
 | Retention deletes only `local` records | `src/core/storage/retention.ts` | `src/core/storage/retention.test.ts` |
 | Tokens never use page-readable storage | `src/core/auth/tokenStore.ts` | `src/architecture.test.ts`, `scripts/check-boundaries.mjs` |
 
