@@ -13,10 +13,10 @@
   },
   "critical_scenarios": {
     "Interrupted chat preserves partial text and reconciles usage": [
-      "src/features/chat/useChat.test.ts",
+      "src/features/chat/useChat.test.ts::marks unexpected EOF as interrupted, preserves partial text, and reconciles usage",
       "src/core/api/sse.test.ts",
       "scripts/chat-matrix.test.mjs",
-      "e2e/isolated/extension.spec.ts"
+      "e2e/isolated/extension.spec.ts::3. failed chat stream renders partial answer and error visibly separate"
     ],
     "Chat and HTTP responses match the pinned backend contracts": [
       "src/core/api/client.test.ts",
@@ -24,34 +24,41 @@
     ],
     "Storage frame refuses ports that fail the nonce handshake": [
       "src/background/storageNonce.test.ts",
-      "src/core/storage/protocol.test.ts",
-      "e2e/frame.spec.ts"
+      "src/core/storage/protocol.test.ts::rejects a wrong, missing, short or differently typed nonce",
+      "e2e/frame.spec.ts::a page script cannot talk to the storage frame"
     ],
     "Panel writes reach ClipInsightsDB in the extension origin": [
-      "e2e/storage.spec.ts",
-      "e2e/isolated/extension.spec.ts"
+      "e2e/storage.spec.ts::panel writes land in ClipInsightsDB, readable by the service worker",
+      "e2e/isolated/extension.spec.ts::1. note capture through the real UI lands in ClipInsightsDB visible to the service worker"
     ],
     "Legacy YouTubeNotesDatabase migration stays compatible": [
       "src/core/storage/legacy/mapping.test.ts",
-      "e2e/migration.spec.ts"
+      "e2e/migration.spec.ts::old notes, screenshots and insights move to ClipInsightsDB; a re-run is a no-op"
     ],
     "Outbox settles only when updatedAt still matches and never loses pending edits": [
-      "src/background/sync/db.test.ts",
+      "src/background/sync/db.test.ts::rejects a stale update acknowledgement when revision B superseded A, and keeps B pending after reopen",
+      "src/background/sync/db.test.ts::never overwrites or deletes a newer pending local edit when a stale server item or delete arrives",
       "src/background/sync/engine.test.ts",
       "src/background/sync/rules.test.ts"
     ],
-    "Retention never deletes pending, error or synced records": ["src/core/storage/retention.test.ts"],
+    "Retention never deletes pending, error or synced records": [
+      "src/core/storage/retention.test.ts"
+    ],
     "Tokens stay out of page-readable storage and expire safely": [
       "src/core/auth/tokens.test.ts",
       "src/core/auth/session.test.ts",
-      "src/architecture.test.ts"
+      "src/architecture.test.ts::rejects direct localStorage access in src/core/auth/** outside the approved migration file"
     ],
-    "Plan limits and rolling usage windows": ["src/core/limits/limitService.test.ts"],
+    "Plan limits and rolling usage windows": [
+      "src/core/limits/limitService.test.ts"
+    ],
     "Packaged manifest keeps MV3 and the exact permissions": [
       "src/manifest.test.ts",
-      "scripts/verify-artifact.test.mjs"
+      "scripts/verify-artifact.test.mjs::fails when an extra host_permission is added"
     ],
-    "Release gate refuses unverified SHAs and unqualified archives": ["scripts/release/release.test.mjs"]
+    "Release gate refuses unverified SHAs and unqualified archives": [
+      "scripts/release/release.test.mjs"
+    ]
   },
   "active_exceptions": [],
   "intermittent_tests": [],
