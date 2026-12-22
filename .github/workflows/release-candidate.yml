@@ -1,0 +1,114 @@
+name: Release candidate
+
+# Builds and qualifies the exact Chrome Web Store archive for a merged revision
+# (plan L1). It never uploads or publishes. The release owner uploads the archive
+# whose SHA-256 matches release-evidence.json: see docs/RELEASE.md.
+on:
+  workflow_run:
+    workflows: [Verify]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: release-candidate
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    name: Qualify store archive
+    # Only a successful Verify run triggered by a push to main in this repository.
+    if: github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The release owner configures this environment's reviewers and its public build
+    # configuration. These values ship inside the package, so they are variables.
+    environment: extension-release
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Checkout the verified revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Gate on default branch and required checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          OUT=$RUNNER_TEMP/release-evidence
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          mkdir -p "$OUT"
+          MAIN_SHA=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+          test "$MAIN_SHA" = "$SHA"
+          git update-ref refs/release/main "$MAIN_SHA"
+          gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" --jq '.check_runs[]' |
+            jq -s '{total_count: length, check_runs: .}' > "$OUT/check-runs.json"
+          node scripts/release/release.mjs gate --sha "$SHA" --ref refs/release/main \
+            --check-runs "$OUT/check-runs.json" --out "$OUT/gate.json"
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build with the release configuration
+        env:
+          VITE_API_URL: ${{ vars.EXTENSION_API_URL }}
+          VITE_WEB_APP_URL: ${{ vars.EXTENSION_WEB_APP_URL }}
+          VITE_TOKEN_SECRET: ${{ vars.EXTENSION_TOKEN_SECRET }}
+          VITE_GOOGLE_EXTENSION_CLIENT_ID: ${{ vars.EXTENSION_GOOGLE_CLIENT_ID }}
+        run: |
+          for name in VITE_API_URL VITE_WEB_APP_URL VITE_TOKEN_SECRET VITE_GOOGLE_EXTENSION_CLIENT_ID; do
+            [[ -n ${!name} ]] || { echo "Hold: $name is not configured in the extension-release environment." >&2; exit 1; }
+          done
+          unset NODE_OPTIONS
+          CI_EXTENSION_BUILD_DIR="$RUNNER_TEMP/build" npm run build
+
+      - name: Pack and qualify the archive
+        run: |
+          version=$(jq -r .version "$RUNNER_TEMP/build/manifest.json")
+          zip="$OUT/clip-insights-$version.zip"
+          node scripts/release/release.mjs pack "$RUNNER_TEMP/build" --out "$zip"
+          node scripts/release/release.mjs qualify "$zip" --sha "$SHA" --out "$OUT/archive.json"
+
+      - name: Write release evidence
+        run: |
+          node scripts/release/release.mjs evidence --gate "$OUT/gate.json" --archive "$OUT/archive.json" \
+            --out "$OUT/release-evidence.json"
+
+      - name: Upload archive and evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate-${{ github.event.workflow_run.head_sha }}
+          path: |
+            ${{ runner.temp }}/release-evidence/*.json
+            ${{ runner.temp }}/release-evidence/*.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Release candidate"
+            echo "- **SHA:** \`$SHA\`"
+            echo "- **Result:** \`${{ job.status }}\`"
+            if [[ -f ${OUT:-/nonexistent}/release-evidence.json ]]; then
+              jq -r '"- **Version:** `\(.artifact.manifest_version)`\n- **Archive SHA-256:** `\(.artifact.sha256)`\n- **Open risks:** \(.open_risks | length)"' "$OUT/release-evidence.json"
+            else
+              echo "- **Promotion:** hold. Evidence is incomplete; read the failed step."
+            fi
+            echo "- **Release approvers:** $(jq -r '.release_approvers | map("@" + .) | join(", ")' scripts/release/policy.json)"
+            echo "- **Owner:** @$(jq -r .release_owner scripts/release/policy.json)"
+          } >> "$GITHUB_STEP_SUMMARY"

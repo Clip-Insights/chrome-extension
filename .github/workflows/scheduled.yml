@@ -1,0 +1,116 @@
+name: Scheduled checks
+
+# External signals, kept out of the pull request gate (plan L2). A failure here
+# goes to the owner named in scripts/release/policy.json; it never blocks a merge.
+# Signed-in sync, live chat and store-installed checks stay disabled in
+# policy.json until controlled accounts and budgets exist.
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-checks
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Check owners and status
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: List scheduled checks
+        env:
+          CLIP_LIVE_YOUTUBE: ${{ vars.CLIP_LIVE_YOUTUBE }}
+        run: |
+          {
+            echo "### Scheduled checks"
+            node scripts/release/release.mjs describe --trigger scheduled | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dependency-advisories:
+    name: Dependency advisories (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Audit packaged dependencies, then the build chain
+        run: |
+          node scripts/release/release.mjs require dependency-advisories
+          status=0
+          npm audit --omit=dev || status=1
+          npm audit || status=1
+          if (( status )); then
+            echo "Advisories found. Owner: @$(jq -r '.checks[] | select(.id=="dependency-advisories") | .owner' scripts/release/policy.json)" >&2
+          fi
+          exit "$status"
+
+  shuffled-order:
+    name: Shuffled unit test order (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Run Vitest in a random order with a recorded seed
+        # The same synthetic settings as scripts/check: sync tests need a parseable API origin.
+        env:
+          VITE_API_URL: https://api.invalid
+          VITE_WEB_APP_URL: https://app.invalid
+          VITE_TOKEN_SECRET: synthetic-validation-only
+          VITE_GOOGLE_EXTENSION_CLIENT_ID: synthetic-validation-only.apps.invalid
+        run: |
+          node scripts/release/release.mjs require shuffled-order
+          seed=$(( RANDOM * 32768 + RANDOM ))
+          echo "- **Seed:** \`$seed\` (reproduce with the VITE_* values from scripts/check: \`TZ=UTC npx vitest run --sequence.shuffle --sequence.seed=$seed\`)" >> "$GITHUB_STEP_SUMMARY"
+          TZ=UTC npx vitest run --sequence.shuffle --sequence.seed="$seed"
+
+  live-youtube-compatibility:
+    name: Live YouTube compatibility (advisory)
+    if: vars.CLIP_LIVE_YOUTUBE == 'enabled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # Public YouTube pages, no sign-in. The API origin is unreachable on purpose,
+      # so this observes YouTube compatibility, never the backend or a model.
+      - name: Run e2e/ against public YouTube
+        env:
+          CLIP_LIVE_YOUTUBE: ${{ vars.CLIP_LIVE_YOUTUBE }}
+          VITE_API_URL: https://api.invalid
+          VITE_WEB_APP_URL: https://app.invalid
+          VITE_TOKEN_SECRET: synthetic-validation-only
+          VITE_GOOGLE_EXTENSION_CLIENT_ID: synthetic-validation-only.apps.invalid
+        run: |
+          node scripts/release/release.mjs require live-youtube-compatibility
+          unset NODE_OPTIONS
+          npm run test:e2e

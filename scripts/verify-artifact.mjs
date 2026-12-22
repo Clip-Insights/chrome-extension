@@ -15,6 +15,10 @@ export const APPROVED_HOST_PERMISSIONS = [
   'https://*.s3.eu-central-003.backblazeb2.com/*',
 ];
 
+// None are used. Users could be asked to grant them at any time after installing.
+export const APPROVED_OPTIONAL_PERMISSIONS = [];
+export const APPROVED_OPTIONAL_HOST_PERMISSIONS = [];
+
 export const APPROVED_CONTENT_MATCHES = [['https://www.youtube.com/*']];
 
 export const APPROVED_WEB_ACCESSIBLE_MATCHES = ['https://www.youtube.com/*'];
@@ -88,6 +92,13 @@ export function verifyArtifact(buildDir) {
 
   assert.deepEqual(manifest.permissions, APPROVED_PERMISSIONS);
   assert.deepEqual(manifest.host_permissions, APPROVED_HOST_PERMISSIONS);
+  for (const [key, approved] of [
+    ['optional_permissions', APPROVED_OPTIONAL_PERMISSIONS],
+    ['optional_host_permissions', APPROVED_OPTIONAL_HOST_PERMISSIONS],
+  ]) {
+    const requested = manifest[key] ?? [];
+    assert.deepEqual(requested, approved, `unexpected ${key}: ${JSON.stringify(requested)}`);
+  }
   assert.deepEqual(
     manifest.content_scripts.map(({ matches }) => matches),
     APPROVED_CONTENT_MATCHES,

@@ -1,0 +1,10 @@
+{
+  "repository": "Clip-Insights/backend",
+  "revision": "23e18955d77e04a908c01a35e42a28f78f57f4f0",
+  "sha256": {
+    "email_login.json": "67a067f387971c22c96ce2de6888e7a9828d8e40d3f2d2a621ecfbede84ba595",
+    "profile.json": "4c67d041808f74032cdd6996d8d104fbacaabd815661bc8829905709ab6bdf13",
+    "my_plan_and_quota.json": "8b24df271319481271d8020f18952dd1734efb276230b8d237492e9aec06bcc3",
+    "openapi.json": "e5ed4bdb74966538cb1f29cabe8ee26a9bb36deb008ccde64ba5c7ddf3f1982a"
+  }
+}

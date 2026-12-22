@@ -15,10 +15,11 @@ export interface LoginResult {
 
 export async function login(email: string, password: string): Promise<LoginResult> {
   try {
-    const { ok, data } = await apiLogin(email, password);
-    if (!ok) return { ok: false, message: data.msg ?? 'Sign-in failed. Check your email and password.' };
-    await storeToken('access', data.token.access);
-    await storeToken('refresh', data.token.refresh);
+    const outcome = await apiLogin(email, password);
+    // Shown verbatim: a 403 tells the user to verify their email first.
+    if (!outcome.ok) return { ok: false, message: outcome.message };
+    await storeToken('access', outcome.token.access);
+    await storeToken('refresh', outcome.token.refresh);
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch {

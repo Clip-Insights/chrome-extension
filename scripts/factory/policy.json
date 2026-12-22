@@ -5,5 +5,6 @@
     "Authentication or API traffic": "^src/(core/(auth|api)|features/auth)/",
     "Local data, sync or limits": "^src/(storage-frame|core/(storage|sync|limits)|features/(export|settings))/"
   },
-  "review_focus": "Protect unsynced notes, token storage, message validation and the extension permission list. Check installed-client compatibility, interrupted streams and partial answers."
+  "review_focus": "Protect unsynced notes, token storage, message validation and the extension permission list. Check installed-client compatibility, interrupted streams and partial answers.",
+  "test_path": "src/.+\\.test\\.ts"
 }

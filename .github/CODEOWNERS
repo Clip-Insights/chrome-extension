@@ -1,9 +1,15 @@
 # Verification mechanism ownership
 /.github/ @anaswaleedtahir
 /scripts/ @anaswaleedtahir
+/scripts/release/ @anaswaleedtahir @zubayr-ahmad
 /prek.toml @anaswaleedtahir
 /.nvmrc @anaswaleedtahir
 /.tool-versions @anaswaleedtahir
 /docs/VALIDATION.md @anaswaleedtahir
+/docs/RELEASE.md @anaswaleedtahir @zubayr-ahmad
+# Runbooks and L3 governance: release approvers review them.
+/AGENTS.md @anaswaleedtahir @zubayr-ahmad
+/docs/OPERATIONS.md @anaswaleedtahir @zubayr-ahmad
+/scripts/factory/governance.json @anaswaleedtahir @zubayr-ahmad
 /scripts/verify-artifact* @anaswaleedtahir
 /contracts/ @anaswaleedtahir

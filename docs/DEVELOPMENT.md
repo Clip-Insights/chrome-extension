@@ -4,17 +4,31 @@ Setup, configuration, build, and verification instructions for the Chrome extens
 
 ## Prerequisites
 
-- Node.js 22.12+ and npm
+| Tool | Version | Where it is pinned |
+| --- | --- | --- |
+| Node.js | 22.24.0 | [.nvmrc](../.nvmrc), [.tool-versions](../.tool-versions) |
+| npm | 10.9.9 | `packageManager` in [package.json](../package.json) |
+| prek | 0.6.1 | [.tool-versions](../.tool-versions), [prek.toml](../prek.toml) |
+| Google Chrome | current stable | Runs the Playwright suites. Playwright's bundled browsers are not used. |
+| python3 | 3.11 or later on `PATH` | Runs the offline factory tests in `./scripts/verify` |
+| Git | any current release | Hooks and the review tooling |
+
+`scripts/toolchain` compares each version exactly and exits 2 on a mismatch, so select the pinned versions before anything else. No production credentials are needed to install, verify or run the isolated tests.
+
+**macOS.** Select Node with a version manager that reads `.nvmrc`, for example `fnm use` or `nvm use`, or put it first on `PATH`: `export PATH="$HOME/.local/share/fnm/node-versions/v22.24.0/installation/bin:$PATH"`. Node 22.24.0 ships with npm 10.9.9; if `npm --version` differs, run `npm install -g npm@10.9.9`. Install prek with `uv tool install prek==0.6.1` (or `pipx install prek==0.6.1`). Install Google Chrome in `/Applications`.
+
+**Linux.** Use the same Node, npm and prek commands. Install `google-chrome-stable` from Google's package repository; CI uses the Chrome preinstalled on `ubuntu-24.04`. The isolated suite runs headless, so no display server is needed.
 
 ## Setup
 
 ```bash
 git clone https://github.com/Clip-Insights/chrome-extension.git
 cd chrome-extension
-npm ci
+./scripts/bootstrap        # npm ci + prek hooks; add --no-hooks to leave Git hooks alone
+./scripts/verify           # the same verdict as the extension-verify job in CI
 ```
 
-Environment is configured in `.env` (gitignored) and can be overridden in `.env.local`:
+For a development or release build, configure `.env` (gitignored), overridden by `.env.local`. `./scripts/verify` and `./scripts/test-e2e-isolated` ignore these files' values and use synthetic `*.invalid` settings:
 
 | Variable | Purpose |
 |---|---|
@@ -37,18 +51,24 @@ Then load the extension once (HMR updates it live afterward):
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. **Load unpacked** → select the `dist/` folder.
 
-## Build
+## Build and verify
 
 ```bash
 npm run build      # tsc --noEmit && vite build  -> dist/ (requires VITE_API_URL and VITE_TOKEN_SECRET)
 npm run typecheck  # types only
 npm run test       # vitest (pure core logic)
 npm run test:e2e            # build, then Playwright against real YouTube (see below)
-npm run test:e2e:isolated   # build + artifact check + offline Playwright (needs Chrome, zero network)
-./scripts/verify            # offline verification: fast (typecheck + hooks), test, build + artifact check
+./scripts/test-e2e-isolated # build + artifact check + offline Playwright (needs Chrome, zero network)
+./scripts/verify            # offline verification: fast, test and build groups
 ```
 
-Use `./scripts/verify --fast` for quick typecheck/hook checks or `./scripts/verify --only build` to run the isolated production build and manifest/artifact verification (`scripts/verify-artifact.mjs`, which enforces MV3, packaged entries/assets, and exact permission/match lists).
+| Group | What runs (`scripts/check`) |
+| --- | --- |
+| `fast` | Hygiene hooks (private keys, conflict markers, files over 1 MB), the HTTP contract pin (`scripts/http-contract.mjs`), typecheck, lint, module boundaries |
+| `test` | Vitest, the chat compatibility matrix and release tests (`node --test`), and the factory tests (`python3 -B -m unittest discover -s scripts/factory -p 'test_*.py'`) |
+| `build` | Production build into a temporary directory with synthetic `VITE_*` values, then `scripts/verify-artifact.mjs`, which enforces MV3, packaged entries and assets, and the exact permission and match lists |
+
+Use `./scripts/verify --fast` for quick checks or `./scripts/verify --only <group>` to repeat one group. Every failing group prints its reproduction command. CI runs `./scripts/verify` as `extension-verify` and `./scripts/test-e2e-isolated` as `extension-e2e-isolated`.
 
 Load the production build by pointing **Load unpacked** at `dist/`. After every rebuild, click **Reload** on the extension in `chrome://extensions` — Chrome otherwise serves a stale build (the usual cause of "old icons/styles still showing").
 
@@ -91,6 +111,23 @@ With `E2E_SYNC_API` set, the fixture also turns off Chrome's Local Network Acces
 
 These tests depend on YouTube's live page, so a YouTube layout change, consent screen or slow network can fail them without an extension bug. Check the failing test's `failure.png` in `test-results/` before changing extension code.
 
+## Common failures
+
+| Symptom | Cause | Reproduce and recover |
+| --- | --- | --- |
+| `Expected Node v22.24.0, found …. Select the pinned tools and rerun ./scripts/bootstrap.` and exit 2 (also for npm or prek) | A tool version differs from the pins | `fnm use` (or `nvm use`), `npm install -g npm@10.9.9`, `uv tool install --force prek==0.6.1`, then `./scripts/bootstrap` |
+| `Missing dependencies. Run ./scripts/bootstrap.` and exit 2 | `node_modules` is missing | `./scripts/bootstrap` |
+| `Missing required build environment variable(s): VITE_API_URL, VITE_TOKEN_SECRET` | A plain `npm run build` outside `./scripts/verify` without `.env` | Set the variables in `.env.local` for a local build, or run `./scripts/verify --only build`, which uses synthetic values |
+| Old icons, styles or behavior after a rebuild | Chrome still runs the previous unpacked build | Click **Reload** on the extension in `chrome://extensions`, then reload the YouTube tab |
+| `Stale HTTP contract: …` or `HTTP contract digest mismatch` | A file under `contracts/http/` no longer matches its pin | Restore it, or regenerate from a reviewed backend revision: `node scripts/http-contract.mjs /path/to/backend <40-character SHA>` (see [the HTTP contract guide](../contracts/http/README.md)) |
+| `src/core/api/client.test.ts` fails on a chat fixture digest | `contracts/chat/v1/` differs from `source.lock.json` | Copy the bundle from the pinned backend revision again, or update the pin from a reviewed backend revision in its own change |
+| `extension-e2e-isolated` fails locally with a browser launch error | Google Chrome is missing | Install Chrome, then `./scripts/test-e2e-isolated` |
+| `governance.json` errors in the `test` group | An exception expired or a runbook link broke | `python3 -B scripts/factory/metrics.py validate` lists each problem. See [OPERATIONS.md](OPERATIONS.md) |
+
+## Ownership
+
+[.github/CODEOWNERS](../.github/CODEOWNERS) assigns reviewers for the verification mechanism, contracts and runbooks. Release approvers: `@anaswaleedtahir` and `@zubayr-ahmad` (confirmed 21 December 2026). Verification and primary package contact: `@anaswaleedtahir`. Scheduled live qualification makes no paid calls. [RELEASE.md](RELEASE.md) covers releases and recovery, and [OPERATIONS.md](OPERATIONS.md) the weekly review, exceptions and incidents.
+
 ## Project layout
 
 ```
@@ -115,5 +152,5 @@ No changes to `features/*` or `core/*` are required.
 
 ## Release notes and permissions
 
-[Release descriptions](./releases/README.md) · [Purpose, permissions, and data flow](./policies.md)
+[Release descriptions](./releases/README.md) · [Purpose, permissions, and data flow](./policies.md) · [Release evidence and recovery](./RELEASE.md) · [Operating the checks](./OPERATIONS.md) · [Validation](./VALIDATION.md)
 
