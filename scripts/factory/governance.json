@@ -29,7 +29,9 @@
     ],
     "Panel writes reach ClipInsightsDB in the extension origin": [
       "e2e/storage.spec.ts::panel writes land in ClipInsightsDB, readable by the service worker",
-      "e2e/isolated/extension.spec.ts::1. note capture through the real UI lands in ClipInsightsDB visible to the service worker"
+      "e2e/isolated/extension.spec.ts::1. note capture through the real UI lands in ClipInsightsDB visible to the service worker",
+      "src/core/storage/clipDb.test.ts",
+      "e2e/isolated/extension.spec.ts::6. a ClipInsightsDB from the first release upgrades in Chrome and keeps the notes"
     ],
     "Legacy YouTubeNotesDatabase migration stays compatible": [
       "src/core/storage/legacy/mapping.test.ts",

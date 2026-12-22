@@ -1,5 +1,6 @@
 import { expect, openSyntheticWatchPage, signInViaPanel, test, triggerSyncAlarm } from './fixtures';
-import { addNote, notes, readAll, storageGet, toasts } from '../helpers';
+import { CLIP_DB_SCHEMAS } from '../../src/core/storage/testing/clipDbSchemas';
+import { addNote, notes, readAll, storageGet, syncFields, toasts } from '../helpers';
 import {
   createDeferred,
   SYNTHETIC_VIDEO_URL,
@@ -617,3 +618,58 @@ for (const panelWidth of [320, 360] as const) {
     expect(loginMetrics.submitWithinHorizontally).toBe(true);
   });
 }
+
+test('6. a ClipInsightsDB from the first release upgrades in Chrome and keeps the notes', async ({ page, serviceWorker }) => {
+  const note = {
+    ...syncFields(SYNTHETIC_VIDEO_URL, Date.now()),
+    clientId: '4b1f6a52-0c3e-4f7a-9d11-5a7e6c0b2d43',
+    text: 'Written before the upgrade',
+    videoTimestamp: 1,
+  };
+  await serviceWorker.evaluate(
+    async ({ schema, row }) => {
+      const settled = (request: IDBOpenDBRequest) =>
+        new Promise<IDBDatabase>((resolve, reject) => {
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      await settled(indexedDB.deleteDatabase('ClipInsightsDB'));
+      const open = indexedDB.open('ClipInsightsDB', 1);
+      open.onupgradeneeded = () => {
+        for (const [name, { keyPath, autoIncrement, indexes }] of Object.entries(schema)) {
+          const store = open.result.createObjectStore(name, { keyPath, autoIncrement });
+          for (const [index, spec] of Object.entries(indexes)) store.createIndex(index, spec.keyPath, { unique: spec.unique });
+        }
+        open.transaction!.objectStore('notes').add(row);
+      };
+      (await settled(open)).close();
+    },
+    { schema: CLIP_DB_SCHEMAS[1], row: note },
+  );
+
+  await openSyntheticWatchPage(page);
+  await expect(notes(page)).toHaveText([note.text]);
+
+  const upgraded = await serviceWorker.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('ClipInsightsDB');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction([...db.objectStoreNames]);
+    const schema = Object.fromEntries(
+      [...db.objectStoreNames].map((name) => {
+        const store = tx.objectStore(name);
+        const indexes = Object.fromEntries(
+          [...store.indexNames].map((index) => [index, { keyPath: store.index(index).keyPath, unique: store.index(index).unique }]),
+        );
+        return [name, { keyPath: store.keyPath, autoIncrement: store.autoIncrement, indexes }];
+      }),
+    );
+    const { version } = db;
+    db.close();
+    return { version, schema };
+  });
+  expect(upgraded.schema).toEqual(CLIP_DB_SCHEMAS[upgraded.version]);
+  expect(upgraded.version).toBe(Math.max(...Object.keys(CLIP_DB_SCHEMAS).map(Number)));
+});

@@ -675,6 +675,8 @@ export interface FakeIndexedDbEnv {
    * module-level runtime singletons (such as auth refresh or sync-loop state).
    */
   reopen(): void;
+  /** Stores and indexes of a database, for comparing it with a recorded schema. */
+  schema(name: string): Record<string, unknown>;
   /** Wipe all databases and close any open handles (for clean test isolation). */
   reset(): void;
 }
@@ -734,6 +736,20 @@ export function createFakeIndexedDb(): FakeIndexedDbEnv {
     },
     get activeConnections() {
       return openHandles.size;
+    },
+    schema(name) {
+      return Object.fromEntries(
+        Array.from(databases.get(name)?.stores ?? [], ([store, { schema }]) => [
+          store,
+          {
+            keyPath: schema.keyPath,
+            autoIncrement: schema.autoIncrement,
+            indexes: Object.fromEntries(
+              Array.from(schema.indexes.values(), ({ name: index, keyPath, unique }) => [index, { keyPath, unique }]),
+            ),
+          },
+        ]),
+      );
     },
     reopen() {
       for (const handle of Array.from(openHandles)) {
