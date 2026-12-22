@@ -1,3 +1,4 @@
+import { ContractError } from '@/core/api/contracts';
 import { login as apiLogin, googleLogin as apiGoogleLogin, registerTokenRefresher } from '@/core/api/client';
 import { getGoogleIdToken } from '@/core/auth/googleLogin';
 import { GOOGLE_EXTENSION_CLIENT_ID } from '@/core/api/env';
@@ -33,17 +34,15 @@ export async function googleLogin(): Promise<LoginResult> {
   }
   try {
     const idToken = await getGoogleIdToken(GOOGLE_EXTENSION_CLIENT_ID);
-    const { ok, data } = await apiGoogleLogin(idToken);
-    if (!ok) {
-      const err = (data as { error?: string }).error;
-      return { ok: false, message: err ?? 'Google login failed.' };
-    }
-    await storeToken('access', data.token.access);
-    await storeToken('refresh', data.token.refresh);
+    const outcome = await apiGoogleLogin(idToken);
+    if (!outcome.ok) return { ok: false, message: outcome.message };
+    await storeToken('access', outcome.token.access);
+    await storeToken('refresh', outcome.token.refresh);
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch (err) {
-    const msg = err instanceof Error ? err.message.trim() : '';
+    // A contract mismatch is written for developers, not for the user.
+    const msg = err instanceof Error && !(err instanceof ContractError) ? err.message.trim() : '';
     return { ok: false, message: msg || 'Google sign-in failed. Please try again.' };
   }
 }

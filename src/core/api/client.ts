@@ -1,35 +1,28 @@
 import { formatResetTime } from '@/core/time';
 import {
+  googleLoginErrorMessage,
   loginErrorMessage,
   parseIsoTimestamp,
   parseLimitRefusal,
   parseLoginResponse,
   parseMyPlanResponse,
+  parsePlanListResponse,
+  parseRefreshedToken,
   parseSummaryResponse,
+  parseTokenLimit,
   parseUserProfile,
   type LimitRefusal,
   type MyPlanResponse,
   type PlanLimits,
   type SummaryResult,
+  type TokenLimit,
   type TokenPair,
   type UserProfile,
 } from './contracts';
 import { API_URL } from './env';
 import { decodeSseToken, parseSseError, splitSseEvents } from './sse';
 
-export type { MyPlanResponse, PlanLimits, SummaryResult, TokenPair, UsageCounter, UserProfile } from './contracts';
-
-/** Token budget used to slice long transcripts before sending to the AI. */
-export interface TokenLimit {
-  tokens: number;
-  charPerToken: number;
-}
-
-/** `POST /api/account/google-login/` is not in the pinned contracts yet. */
-export interface GoogleLoginResponse {
-  token: TokenPair;
-  msg?: string;
-}
+export type { MyPlanResponse, PlanLimits, SummaryResult, TokenLimit, TokenPair, UsageCounter, UserProfile } from './contracts';
 
 export type LoginOutcome = { ok: true; token: TokenPair } | { ok: false; status: number; message: string };
 
@@ -125,19 +118,19 @@ async function throwForLimitErrors(response: Response): Promise<Response> {
   return response;
 }
 
+/** The caller's transcript budget; the guest plan's without a token. */
 export async function fetchTokenLimit(accessToken?: string | null): Promise<TokenLimit> {
-  const response = await fetch(`${API_URL}/api/textutils/tokenlimit/`, {
-    headers: authHeaders(accessToken),
-  });
-  return response.json() as Promise<TokenLimit>;
+  const url = `${API_URL}/api/textutils/tokenlimit/`;
+  const response = accessToken ? await fetchWithAuth(url, {}, accessToken) : await fetch(url);
+  if (!response.ok) throw new Error('Failed to load the transcript limit');
+  return parseTokenLimit(await response.json());
 }
 
 /** Public plan catalogue; used to read the guest plan's limits when logged out. */
 export async function fetchPlans(): Promise<PlanLimits[]> {
   const response = await fetch(`${API_URL}/api/plans/`);
   if (!response.ok) throw new Error('Failed to load plans');
-  const data = (await response.json()) as { plans: PlanLimits[] };
-  return data.plans;
+  return parsePlanListResponse(await response.json());
 }
 
 /** The logged-in user's plan and live usage counters. */
@@ -175,13 +168,19 @@ export async function login(email: string, password: string): Promise<LoginOutco
   return { ok: true, token: parseLoginResponse(await response.json()).token };
 }
 
-export function googleLogin(idToken: string): Promise<{ ok: boolean; data: GoogleLoginResponse }> {
-  return fetch(`${API_URL}/api/account/google-login/`, {
+/** Google sign-in, with the same outcomes as `login`. */
+export async function googleLogin(idToken: string): Promise<LoginOutcome> {
+  const response = await fetch(`${API_URL}/api/account/google-login/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: idToken }),
     credentials: 'include',
-  }).then(async (r) => ({ ok: r.ok, data: (await r.json()) as GoogleLoginResponse }));
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    return { ok: false, status: response.status, message: googleLoginErrorMessage(body) };
+  }
+  return { ok: true, token: parseLoginResponse(await response.json()).token };
 }
 
 export type RefreshTokenOutcome =
@@ -201,11 +200,12 @@ export async function requestAccessTokenRefresh(refresh: string): Promise<Refres
   if (!response.ok) {
     return { ok: false, rejected: response.status === 400 || response.status === 401 || response.status === 403 };
   }
-  const data = (await response.json().catch(() => ({}))) as { access?: unknown };
-  if (typeof data.access !== 'string' || !data.access) {
+  try {
+    return { ok: true, access: parseRefreshedToken(await response.json()).access };
+  } catch {
+    // An unusable 200 says nothing about the refresh token, so the session is kept.
     return { ok: false, rejected: false };
   }
-  return { ok: true, access: data.access };
 }
 
 export async function refreshAccessToken(refresh: string): Promise<string | null> {
