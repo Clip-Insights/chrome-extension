@@ -1,8 +1,19 @@
 import { expect, openSyntheticWatchPage, signInViaPanel, test, triggerSyncAlarm } from './fixtures';
+import {
+  PUBLISHED_STORE_EXTENSION_ID,
+  UNPACKED_DEV_EXTENSION_ID,
+  UNPACKED_DEV_MANIFEST_KEY,
+} from '../../scripts/unpacked-dev-identity.mjs';
 import { CLIP_DB_SCHEMAS } from '../../src/core/storage/testing/clipDbSchemas';
 import { addNote, notes, readAll, storageGet, syncFields, toasts } from '../helpers';
 import {
   createDeferred,
+  DEFAULT_PRODUCTION_CORS_ORIGINS,
+  makeSyntheticJwt,
+  SYNTHETIC_API_ORIGIN,
+  SYNTHETIC_EMAIL,
+  SYNTHETIC_PASSWORD,
+  SYNTHETIC_USER_ID,
   SYNTHETIC_VIDEO_URL,
   type SyntheticPushItem,
   type SyntheticPushResult,
@@ -635,4 +646,121 @@ test('6. a ClipInsightsDB from the first release upgrades in Chrome and keeps th
   });
   expect(upgraded.schema).toEqual(CLIP_DB_SCHEMAS[upgraded.version]);
   expect(upgraded.version).toBe(Math.max(...Object.keys(CLIP_DB_SCHEMAS).map(Number)));
+});
+
+test.describe('strict CORS token refresh in real Chrome', () => {
+  test.describe('supported unpacked dev build (deterministic public key)', () => {
+    test.use({
+      manifestKey: UNPACKED_DEV_MANIFEST_KEY,
+      autoAllowExtensionOrigin: false,
+    });
+
+    test('7. unpacked dev build refreshes expired access token via SW under strict exact-origin CORS', async ({
+      page,
+      extensionId,
+      network,
+    }) => {
+      expect(extensionId).toBe(UNPACKED_DEV_EXTENSION_ID);
+      expect(extensionId).not.toBe(PUBLISHED_STORE_EXTENSION_ID);
+
+      // Exact non-production allowlist: only youtube.com and the deterministic dev extension ID.
+      const devOrigin = `chrome-extension://${UNPACKED_DEV_EXTENSION_ID}`;
+      network.setAllowedOrigins(['https://www.youtube.com', devOrigin]);
+      network.requireFreshAccessToken = true;
+
+      const initialRefresh = makeSyntheticJwt(SYNTHETIC_USER_ID, 86_400);
+      const rotatedRefresh = makeSyntheticJwt(SYNTHETIC_USER_ID, 172_800);
+      const freshAccess = makeSyntheticJwt(SYNTHETIC_USER_ID, 3600);
+      // Issue an already-expired access token on login (simulating 5 minutes elapsed).
+      network.loginHandler = () => ({
+        access: makeSyntheticJwt(SYNTHETIC_USER_ID, -60),
+        refresh: initialRefresh,
+      });
+      network.refreshHandler = (body) => {
+        if (body.refresh !== initialRefresh) {
+          return { status: 401, body: { detail: 'Token is invalid or expired', code: 'token_not_valid' } };
+        }
+        return { status: 200, body: { access: freshAccess, refresh: rotatedRefresh } };
+      };
+
+      await openSyntheticWatchPage(page);
+      await signInViaPanel(page);
+
+      // Open Settings (triggers authenticated /api/account/profile/ call).
+      await page.locator('#clipinsights__loginBtn').click();
+      await expect(page.locator('#clipinsights__settingsContainer')).toBeVisible();
+      await expect(page.locator('.clipinsights__profileEmail')).toHaveText(SYNTHETIC_EMAIL);
+
+      // Verify the service worker performed the refresh with the exact deterministic dev origin.
+      const refreshCalls = network.apiCalls.filter((call) => call.path === '/api/account/refresh-token/');
+      expect(refreshCalls.length).toBeGreaterThanOrEqual(1);
+      expect(refreshCalls.every((call) => call.origin === devOrigin)).toBe(true);
+      expect(network.rejectedCorsOrigins).toEqual([]);
+    });
+  });
+
+  test.describe('unallowlisted unpacked build against strict production CORS', () => {
+    test.use({
+      manifestKey: undefined,
+      autoAllowExtensionOrigin: false,
+    });
+
+    test('8. strict production CORS rejects an unknown unpacked extension origin during real Chrome SW refresh', async ({
+      page,
+      extensionId,
+      network,
+      extensionErrors,
+    }) => {
+      // Unpacked store build without `key` gets a path-derived ID that does NOT match the published store ID.
+      expect(extensionId).not.toBe(PUBLISHED_STORE_EXTENSION_ID);
+      expect(extensionId).not.toBe(UNPACKED_DEV_EXTENSION_ID);
+
+      // Exact production allowlist from backend/core/settings.py (no dev ID, no wildcard).
+      network.setAllowedOrigins(DEFAULT_PRODUCTION_CORS_ORIGINS);
+      network.requireFreshAccessToken = true;
+
+      // Login from https://www.youtube.com succeeds, issuing an expired access token so the next
+      // auth check delegates refresh to the service worker (Origin: chrome-extension://<random-id>).
+      network.loginHandler = () => ({
+        access: makeSyntheticJwt(SYNTHETIC_USER_ID, -60),
+        refresh: makeSyntheticJwt(SYNTHETIC_USER_ID, 86_400),
+      });
+
+      await openSyntheticWatchPage(page);
+      await page.locator('#clipinsights__loginBtn').click();
+      await page.locator('#clipinsights__emailInput').fill(SYNTHETIC_EMAIL);
+      await page.locator('input.clipinsights__loginInputs[placeholder="Password"]').fill(SYNTHETIC_PASSWORD);
+      await page.locator('#clipinsights__submitLogin').click();
+
+      // Strict CORS omits Access-Control-Allow-Origin for the unknown unpacked extension origin,
+      // so Chrome rejects the SW refresh request and the panel cannot remain signed in.
+      const unknownOrigin = `chrome-extension://${extensionId}`;
+      await expect.poll(() => network.rejectedCorsOrigins).toContain(unknownOrigin);
+      await expect(page.locator('#clipinsights__loginBtn > span').first()).toHaveText('Sign in');
+
+      // Also verify unknown origins are rejected directly on /api/account/refresh-token/.
+      const corsProbe = await page.evaluate(async (apiOrigin) => {
+        try {
+          const res = await fetch(`${apiOrigin}/api/account/refresh-token/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh: 'probe' }),
+          });
+          return { ok: res.ok, status: res.status };
+        } catch {
+          return { ok: false, status: 0 };
+        }
+      }, SYNTHETIC_API_ORIGIN);
+      // https://www.youtube.com is in DEFAULT_PRODUCTION_CORS_ORIGINS, while the SW's unknown
+      // chrome-extension://<id> origin was rejected above.
+      expect(corsProbe.status).toBe(200);
+
+      // Drain only expected CORS/network errors from the intentionally rejected SW origin.
+      const unexpectedErrors = extensionErrors.filter(
+        (msg) => !/CORS|Access-Control-Allow-Origin|Failed to load resource|ERR_FAILED/i.test(msg),
+      );
+      expect(unexpectedErrors).toEqual([]);
+      extensionErrors.length = 0;
+    });
+  });
 });

@@ -40,6 +40,8 @@ async function waitForExtensionWorker(context: BrowserContext, extensionId: stri
 }
 
 export interface IsolatedFixtures {
+  manifestKey: string | undefined;
+  autoAllowExtensionOrigin: boolean;
   network: IsolatedNetworkController;
   context: BrowserContext;
   cdp: CDPSession;
@@ -52,13 +54,16 @@ export interface IsolatedFixtures {
 }
 
 export const test = base.extend<IsolatedFixtures>({
+  manifestKey: [undefined, { option: true }],
+  autoAllowExtensionOrigin: [true, { option: true }],
+
   network: async ({}, use) => {
     const controller = new IsolatedNetworkController();
     await use(controller);
     controller.releaseAllPending();
   },
 
-  extensionDir: async ({}, use) => {
+  extensionDir: async ({ manifestKey }, use) => {
     if (!existsSync(path.join(SOURCE_EXTENSION_DIR, 'manifest.json'))) {
       throw new Error(
         `Built extension not found at ${SOURCE_EXTENSION_DIR}. Run ./scripts/test-e2e-isolated or npm run test:e2e:isolated.`,
@@ -66,6 +71,12 @@ export const test = base.extend<IsolatedFixtures>({
     }
     const copyDir = mkdtempSync(path.join(tmpdir(), 'clipinsights-e3-ext-'));
     cpSync(SOURCE_EXTENSION_DIR, copyDir, { recursive: true });
+    if (manifestKey) {
+      const manifestPath = path.join(copyDir, 'manifest.json');
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+      manifest.key = manifestKey;
+      writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    }
     await use(copyDir);
     rmSync(copyDir, { recursive: true, force: true });
   },
@@ -114,8 +125,11 @@ export const test = base.extend<IsolatedFixtures>({
     await use(session);
   },
 
-  extensionId: async ({ cdp, extensionDir }, use) => {
+  extensionId: async ({ cdp, extensionDir, network, autoAllowExtensionOrigin }, use) => {
     const { id } = (await cdp.send('Extensions.loadUnpacked', { path: extensionDir })) as { id: string };
+    if (autoAllowExtensionOrigin) {
+      network.allowExtensionOrigin(id);
+    }
     await use(id);
   },
 

@@ -2,7 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { crx } from '@crxjs/vite-plugin';
 import { fileURLToPath, URL } from 'node:url';
-import manifest from './manifest.config';
+import { createManifest } from './manifest.config';
 import { patchCrxHmrPortSource } from './src/dev/patchCrxHmrPort';
 
 const REQUIRED_BUILD_ENV = ['VITE_API_URL', 'VITE_TOKEN_SECRET'] as const;
@@ -47,6 +47,10 @@ export default defineConfig(({ command, mode }) => {
       );
     }
   }
+
+  const manifest = createManifest({
+    includeUnpackedDevKey: command === 'serve' || process.env.VITE_UNPACKED_DEV === 'true',
+  });
 
   return {
     plugins: [

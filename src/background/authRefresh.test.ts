@@ -436,3 +436,161 @@ describe('deterministic real-crypto races after refresh re-read (M1)', () => {
     expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
   });
 });
+
+describe('worker-unavailable no-reply isolation (no unsafe local fallback)', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.spyOn(Date, 'now').mockReturnValue(NOW_SEC * 1000);
+    chromeEnv.reset();
+    markServiceWorkerRefreshCoordinator(false);
+    installTrustedMessageBus();
+    vi.stubGlobal('chrome', chromeEnv.chrome);
+    vi.stubGlobal('window', {} as Window & typeof globalThis);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    markServiceWorkerRefreshCoordinator(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('forced no-reply on User B login during in-flight User A refresh never mixes A access with B refresh', async () => {
+    // Load an independent module instance to simulate the SW JS realm (separate
+    // lock tail & authMutationEpoch from the YouTube content script, sharing only chrome.storage.local).
+    vi.resetModules();
+    const swTokens = await import('@/core/auth/tokens');
+    swTokens.markServiceWorkerRefreshCoordinator(true);
+    await swTokens.performSerializedSetTokens({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+
+    // Intercept SW Phase 3 right after its post-fetch re-read (2nd storage.get)
+    // and hold it while the content script attempts login as User B with forced SW no-reply.
+    const originalGet = chromeEnv.chrome.storage.local.get.bind(chromeEnv.chrome.storage.local);
+    let getCount = 0;
+    const swAfterReRead = deferred<void>();
+    const releaseSwPersist = deferred<void>();
+    vi.spyOn(chromeEnv.chrome.storage.local, 'get').mockImplementation(async (keys) => {
+      getCount += 1;
+      const result = await originalGet(keys);
+      if (getCount === 2) {
+        swAfterReRead.resolve();
+        await releaseSwPersist.promise;
+      }
+      return result;
+    });
+
+    const runtime = chromeEnv.chrome.runtime as unknown as {
+      sendMessage: (message: unknown) => Promise<unknown>;
+    };
+    runtime.sendMessage = async () => undefined;
+
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      if (String(input).endsWith('/api/account/login/')) {
+        return jsonResponse({ token: { access: ACCESS_B, refresh: REFRESH_B } });
+      }
+      // Non-rotating access-only refresh response for User A.
+      return jsonResponse({ access: FRESH_A_2 });
+    });
+
+    const swRefreshPromise = swTokens.performSerializedRefresh(EXPIRED_A);
+    await swAfterReRead.promise;
+
+    // Content script attempts login as User B while SW is unavailable / returns no reply.
+    const loginResult = await login('user-b@example.test', 'synthetic');
+    releaseSwPersist.resolve();
+    await swRefreshPromise;
+
+    // Login MUST fail cleanly rather than falling back to an unserialized local write.
+    expect(loginResult.ok).toBe(false);
+    // Storage MUST stay coherent for User A (never A access + B refresh!).
+    expect(await getTokens()).toEqual({ access: FRESH_A_2, refresh: REFRESH_A_1 });
+  });
+
+  it('forced no-reply on logout during in-flight refresh rejects instead of bypassing SW lock, while already-signed-out state succeeds', async () => {
+    vi.resetModules();
+    const swTokens = await import('@/core/auth/tokens');
+    swTokens.markServiceWorkerRefreshCoordinator(true);
+    await swTokens.performSerializedSetTokens({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+
+    const originalGet = chromeEnv.chrome.storage.local.get.bind(chromeEnv.chrome.storage.local);
+    let getCount = 0;
+    const swAfterReRead = deferred<void>();
+    const releaseSwPersist = deferred<void>();
+    vi.spyOn(chromeEnv.chrome.storage.local, 'get').mockImplementation(async (keys) => {
+      getCount += 1;
+      const result = await originalGet(keys);
+      if (getCount === 2) {
+        swAfterReRead.resolve();
+        await releaseSwPersist.promise;
+      }
+      return result;
+    });
+
+    const runtime = chromeEnv.chrome.runtime as unknown as {
+      sendMessage: (message: unknown) => Promise<unknown>;
+    };
+    runtime.sendMessage = async () => {
+      throw new Error('The message port closed before a response was received.');
+    };
+
+    vi.stubGlobal('fetch', async () => jsonResponse({ access: FRESH_A_2, refresh: REFRESH_A_2 }));
+
+    const swRefreshPromise = swTokens.performSerializedRefresh(EXPIRED_A);
+    await swAfterReRead.promise;
+
+    await expect(logout()).rejects.toThrow(/clear sign-in session/i);
+    releaseSwPersist.resolve();
+    await swRefreshPromise;
+    expect(await getTokens()).toEqual({ access: FRESH_A_2, refresh: REFRESH_A_2 });
+
+    // When storage is already cleared (signed-out state or SW cleared before port closed),
+    // logout resolves cleanly even if no reply arrived.
+    vi.restoreAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(NOW_SEC * 1000);
+    await swTokens.performSerializedClearTokens();
+    await expect(logout()).resolves.toBeUndefined();
+    expect(await getTokens()).toEqual({ access: null, refresh: null });
+  });
+
+  it('retries once on transient SW disconnect and preserves cross-account isolation on logout then re-login', async () => {
+    await performSerializedSetTokens({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+
+    const runtime = chromeEnv.chrome.runtime as unknown as {
+      sendMessage: (message: unknown) => Promise<unknown>;
+    };
+    let disconnectOnce = true;
+    runtime.sendMessage = async (message: unknown) => {
+      chromeEnv.sentMessages.push(message);
+      if (disconnectOnce && isAuthCoordinatorRequest(message)) {
+        disconnectOnce = false;
+        throw new Error('The message port closed before a response was received.');
+      }
+      if (isAuthCoordinatorRequest(message)) {
+        return handleAuthMessage(message, { id: EXT_ID } as chrome.runtime.MessageSender);
+      }
+      return undefined;
+    };
+
+    const fetchGate = deferred<Response>();
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      if (String(input).endsWith('/api/account/login/')) {
+        return jsonResponse({ token: { access: ACCESS_B, refresh: REFRESH_B } });
+      }
+      return fetchGate.promise;
+    });
+
+    const staleRefresh = performSerializedRefresh(EXPIRED_A);
+    await Promise.resolve();
+
+    // First sendMessage throws (SW restarted), retry succeeds via SW coordinator.
+    await expect(logout()).resolves.toBeUndefined();
+    expect(await getTokens()).toEqual({ access: null, refresh: null });
+
+    disconnectOnce = true;
+    expect(await login('user-b@example.test', 'synthetic')).toEqual({ ok: true, message: 'Signed in' });
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
+
+    fetchGate.resolve(jsonResponse({ access: FRESH_A_2, refresh: REFRESH_A_2 }));
+    expect(await staleRefresh).toBe(false);
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
+  });
+});

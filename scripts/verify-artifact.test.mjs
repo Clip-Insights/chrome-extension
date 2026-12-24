@@ -8,6 +8,12 @@ import {
   APPROVED_PERMISSIONS,
   verifyArtifact,
 } from './verify-artifact.mjs';
+import {
+  PUBLISHED_STORE_EXTENSION_ID,
+  UNPACKED_DEV_EXTENSION_ID,
+  UNPACKED_DEV_MANIFEST_KEY,
+  deriveExtensionIdFromManifestKey,
+} from './unpacked-dev-identity.mjs';
 
 function writeFixtureFile(root, relPath, content = '') {
   const target = join(root, relPath);
@@ -143,5 +149,22 @@ describe('verifyArtifact', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('fails when a store package manifest sets key or update_url', () => {
+    const withKey = createValidFixture((m) => ({ ...m, key: UNPACKED_DEV_MANIFEST_KEY }));
+    const withUpdateUrl = createValidFixture((m) => ({ ...m, update_url: 'https://example.invalid/updates.xml' }));
+    try {
+      assert.throws(() => verifyArtifact(withKey), /manifest must not set key/);
+      assert.throws(() => verifyArtifact(withUpdateUrl), /manifest must not set update_url/);
+    } finally {
+      rmSync(withKey, { recursive: true, force: true });
+      rmSync(withUpdateUrl, { recursive: true, force: true });
+    }
+  });
+
+  it('derives the exact deterministic unpacked dev extension ID distinct from the store ID', () => {
+    assert.equal(deriveExtensionIdFromManifestKey(UNPACKED_DEV_MANIFEST_KEY), UNPACKED_DEV_EXTENSION_ID);
+    assert.notEqual(UNPACKED_DEV_EXTENSION_ID, PUBLISHED_STORE_EXTENSION_ID);
   });
 });

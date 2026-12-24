@@ -60,8 +60,12 @@ export function Panel() {
     setView(auth.status === 'logged-in' ? 'settings' : 'login');
   }, [auth.status]);
 
-  const onLogout = useCallback(() => {
-    auth.logout();
+  const onLogout = useCallback(async () => {
+    const ok = await auth.logout();
+    if (!ok) {
+      show('Could not sign out right now. Please try again.', 'error');
+      return;
+    }
     invalidatePlanInfo();
     setView('main');
     show('Successfully logged out.', 'success');

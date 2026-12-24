@@ -330,34 +330,51 @@ async function requestServiceWorkerRefresh(failedAccessToken?: string): Promise<
   return hasUsableSameUserAccess(access, refresh, failedUserId, failedAccessToken);
 }
 
-export async function setSessionTokens(tokens: { access: string; refresh: string }): Promise<void> {
-  if (shouldDelegateToServiceWorker()) {
-    const request: AuthSetTokensRequest = {
-      type: AUTH_SET_TOKENS_MSG,
-      access: tokens.access,
-      refresh: tokens.refresh,
-    };
+const SW_MUTATION_MAX_ATTEMPTS = 2;
+
+async function sendCoordinatorMutation(
+  request: AuthSetTokensRequest | AuthClearTokensRequest,
+  isAlreadyCommitted: () => Promise<boolean>,
+  failureMessage: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < SW_MUTATION_MAX_ATTEMPTS; attempt += 1) {
     try {
       const response: unknown = await chrome.runtime.sendMessage(request);
-      if (
-        typeof response === 'object' &&
-        response !== null &&
-        (response as { ok?: unknown }).ok === true
-      ) {
-        return;
-      }
-      if (
-        typeof response === 'object' &&
-        response !== null &&
-        (response as { ok?: unknown }).ok === false
-      ) {
-        throw new Error('Could not save sign-in session.');
+      if (typeof response === 'object' && response !== null) {
+        const ok = (response as { ok?: unknown }).ok;
+        if (ok === true) return;
+        if (ok === false) throw new Error(failureMessage);
       }
     } catch (error) {
-      const stored = await getTokens();
-      if (stored.access === tokens.access && stored.refresh === tokens.refresh) return;
-      if (error instanceof Error && error.message === 'Could not save sign-in session.') throw error;
+      if (error instanceof Error && error.message === failureMessage) throw error;
     }
+
+    // Channel closed or service worker restarted without replying: check whether
+    // the coordinator already committed the requested state before retrying once.
+    if (await isAlreadyCommitted()) return;
+  }
+
+  throw new Error(failureMessage);
+}
+
+export async function setSessionTokens(tokens: { access: string; refresh: string }): Promise<void> {
+  if (!tokens.access.trim() || !tokens.refresh.trim()) {
+    throw new Error('Could not save sign-in session.');
+  }
+  if (shouldDelegateToServiceWorker()) {
+    await sendCoordinatorMutation(
+      {
+        type: AUTH_SET_TOKENS_MSG,
+        access: tokens.access,
+        refresh: tokens.refresh,
+      },
+      async () => {
+        const stored = await getTokens();
+        return stored.access === tokens.access && stored.refresh === tokens.refresh;
+      },
+      'Could not save sign-in session.',
+    );
+    return;
   }
 
   const ok = await performSerializedSetTokens(tokens);
@@ -366,19 +383,15 @@ export async function setSessionTokens(tokens: { access: string; refresh: string
 
 export async function clearSessionTokens(): Promise<void> {
   if (shouldDelegateToServiceWorker()) {
-    const request: AuthClearTokensRequest = { type: AUTH_CLEAR_TOKENS_MSG };
-    try {
-      const response: unknown = await chrome.runtime.sendMessage(request);
-      if (
-        typeof response === 'object' &&
-        response !== null &&
-        (response as { ok?: unknown }).ok === true
-      ) {
-        return;
-      }
-    } catch {
-      // Service worker restarted mid-flight; fall through to serialized local clear.
-    }
+    await sendCoordinatorMutation(
+      { type: AUTH_CLEAR_TOKENS_MSG },
+      async () => {
+        const stored = await getTokens();
+        return stored.access === null && stored.refresh === null;
+      },
+      'Could not clear sign-in session.',
+    );
+    return;
   }
   await performSerializedClearTokens();
 }

@@ -1,6 +1,14 @@
 import type { BrowserContext, Request, Route } from '@playwright/test';
+import { PUBLISHED_STORE_EXTENSION_ID } from '../../scripts/unpacked-dev-identity.mjs';
 
 export const SYNTHETIC_API_ORIGIN = 'https://api.e2e.invalid';
+export const DEFAULT_PRODUCTION_CORS_ORIGINS = [
+  'https://app.clipinsights.org',
+  'https://clipinsights.org',
+  'https://www.clipinsights.org',
+  'https://www.youtube.com',
+  `chrome-extension://${PUBLISHED_STORE_EXTENSION_ID}`,
+] as const;
 export const SYNTHETIC_VIDEO_ID = 'e3isolated1';
 export const SYNTHETIC_VIDEO_URL = `https://www.youtube.com/watch?v=${SYNTHETIC_VIDEO_ID}`;
 export const SYNTHETIC_USER_ID = '00000000-0000-4000-8000-0000000000e3';
@@ -151,6 +159,7 @@ export interface ChatResponseSpec {
 export interface RecordedApiCall {
   method: string;
   path: string;
+  origin: string | null;
   body?: unknown;
 }
 
@@ -216,22 +225,16 @@ const SYNTHETIC_TRANSCRIPT_XML = `<?xml version="1.0" encoding="utf-8" ?>
   <text start="5.0" dur="6.0">This synthetic transcript verifies chat streaming errors without any external network traffic.</text>
 </transcript>`;
 
-function corsHeaders(request: Request): Record<string, string> {
-  const origin = request.headers()['origin'];
-  if (origin) {
-    return {
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      Vary: 'Origin',
-    };
+function decodeJwtExp(token: string): number | null {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(Buffer.from(normalized, 'base64').toString('utf8')) as { exp?: unknown };
+    return typeof payload.exp === 'number' ? payload.exp : null;
+  } catch {
+    return null;
   }
-  return {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  };
 }
 
 function parseJsonBody(request: Request): unknown {
@@ -247,10 +250,59 @@ function parseJsonBody(request: Request): unknown {
 export class IsolatedNetworkController {
   readonly unexpectedRequests: string[] = [];
   readonly apiCalls: RecordedApiCall[] = [];
+  readonly rejectedCorsOrigins: string[] = [];
+
+  private allowedOrigins: Set<string> = new Set(DEFAULT_PRODUCTION_CORS_ORIGINS);
 
   panelWidth = 360;
   syncMode: 'enabled' | 'read_only' | 'unavailable' = 'enabled';
   chatRemaining = 50;
+  requireFreshAccessToken = false;
+
+  loginHandler: () => { access: string; refresh: string } = () => ({
+    access: makeSyntheticJwt(SYNTHETIC_USER_ID, 3600),
+    refresh: makeSyntheticJwt(SYNTHETIC_USER_ID, 86400),
+  });
+
+  refreshHandler: (
+    requestBody: Record<string, unknown>,
+  ) => Promise<{ status?: number; body: Record<string, unknown> }> | { status?: number; body: Record<string, unknown> } =
+    () => ({
+      status: 200,
+      body: { access: makeSyntheticJwt(SYNTHETIC_USER_ID, 3600) },
+    });
+
+  allowExtensionOrigin(extensionId: string): void {
+    this.allowedOrigins.add(`chrome-extension://${extensionId}`);
+  }
+
+  setAllowedOrigins(origins: Iterable<string>): void {
+    this.allowedOrigins = new Set(origins);
+  }
+
+  private corsHeaders(request: Request): Record<string, string> {
+    const origin = request.headers()['origin'];
+    if (!origin) return {};
+    if (this.allowedOrigins.has(origin)) {
+      return {
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Credentials': 'true',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        Vary: 'Origin',
+      };
+    }
+    this.rejectedCorsOrigins.push(origin);
+    return { Vary: 'Origin' };
+  }
+
+  private isAccessTokenExpired(request: Request): boolean {
+    if (!this.requireFreshAccessToken) return false;
+    const auth = request.headers()['authorization'] ?? '';
+    if (!auth.startsWith('Bearer ')) return true;
+    const exp = decodeJwtExp(auth.slice('Bearer '.length));
+    return exp === null || exp * 1000 <= Date.now();
+  }
 
   chatHandler: (requestBody: Record<string, unknown>) => Promise<ChatResponseSpec> | ChatResponseSpec = () => ({
     status: 200,
@@ -396,14 +448,19 @@ export class IsolatedNetworkController {
   }
 
   private async handleApiRoute(route: Route, request: Request, url: URL): Promise<void> {
-    const headers = corsHeaders(request);
+    const headers = this.corsHeaders(request);
     if (request.method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers, body: '' });
       return;
     }
 
     const body = parseJsonBody(request);
-    this.apiCalls.push({ method: request.method(), path: url.pathname, body });
+    this.apiCalls.push({
+      method: request.method(),
+      path: url.pathname,
+      origin: request.headers()['origin'] ?? null,
+      body,
+    });
 
     const json = (payload: unknown, status = 200) =>
       route.fulfill({
@@ -419,6 +476,10 @@ export class IsolatedNetworkController {
         return;
 
       case '/api/plans/me/':
+        if (this.isAccessTokenExpired(request)) {
+          await json({ detail: 'Given token not valid for any token type', code: 'token_not_valid' }, 401);
+          return;
+        }
         await json({
           plan: PRO_PLAN,
           usage: {
@@ -434,22 +495,25 @@ export class IsolatedNetworkController {
         return;
 
       case '/api/account/profile/':
+        if (this.isAccessTokenExpired(request)) {
+          await json({ detail: 'Given token not valid for any token type', code: 'token_not_valid' }, 401);
+          return;
+        }
         await json({ id: SYNTHETIC_USER_ID, email: SYNTHETIC_EMAIL, name: 'E3 Pro User' });
         return;
 
       case '/api/account/login/':
         await json({
-          token: {
-            access: makeSyntheticJwt(SYNTHETIC_USER_ID, 3600),
-            refresh: makeSyntheticJwt(SYNTHETIC_USER_ID, 86400),
-          },
+          token: this.loginHandler(),
           msg: 'Login successful',
         });
         return;
 
-      case '/api/account/refresh-token/':
-        await json({ access: makeSyntheticJwt(SYNTHETIC_USER_ID, 3600) });
+      case '/api/account/refresh-token/': {
+        const spec = await this.refreshHandler((body ?? {}) as Record<string, unknown>);
+        await json(spec.body, spec.status ?? 200);
         return;
+      }
 
       case '/api/textutils/tokenlimit/':
         await json({ tokens: PRO_PLAN.transcript_token_budget, charPerToken: 4 });
