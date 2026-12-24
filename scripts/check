@@ -24,7 +24,6 @@ run_build() {
   node --test scripts/verify-artifact.test.mjs
 }
 
-# The same offline factory tests as CI: review rules, governance record and runbook links.
 run_factory_tests() {
   python3 -B -m unittest discover -s scripts/factory -p 'test_*.py'
 }

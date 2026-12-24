@@ -17,8 +17,7 @@ import { kickSync } from '@/core/sync/messages';
 
 type Handlers = { [K in StorageOp]: (args: OpArgs<K>) => Promise<OpResult<K>> };
 
-/** Maps each protocol operation to the `ClipInsightsDB` call that serves it. */
-export const handlers: Handlers = {
+const handlers: Handlers = {
   getTimeline: (a) => getTimeline(a),
   saveNote: (a) => saveNote(a, a.text, a.videoTimestamp),
   updateNote: (a) => updateNoteText(a.id, a.text),
@@ -33,7 +32,6 @@ export const handlers: Handlers = {
   purgeIfDue: () => purgeIfDue(),
 };
 
-/** Operations that change records: the worker may have something to upload afterwards. */
 const WRITE_OPS: ReadonlySet<StorageOp> = new Set<StorageOp>([
   'saveNote',
   'updateNote',

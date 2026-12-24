@@ -1,6 +1,5 @@
 import type { TranscriptResult, TranscriptSegment } from '@/core/platform/types';
 
-/** Public Innertube key used as a fallback if the watch page no longer embeds one. */
 const FALLBACK_API_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
 
 function decodeHtmlEntities(text: string): string {
@@ -9,11 +8,6 @@ function decodeHtmlEntities(text: string): string {
   return ta.value;
 }
 
-/**
- * Fetch a YouTube transcript via the Innertube player API using the ANDROID
- * client (which avoids the WEB client's PO-token requirement). Mirrors the
- * Python `youtube-transcript-api` flow. See ARCHITECTURE.md#transcript-and-ai-requests.
- */
 export async function fetchYouTubeTranscript(youtubeUrl: string): Promise<TranscriptResult> {
   try {
     const videoId = new URLSearchParams(new URL(youtubeUrl).search).get('v');

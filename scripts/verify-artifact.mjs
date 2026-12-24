@@ -15,7 +15,6 @@ export const APPROVED_HOST_PERMISSIONS = [
   'https://*.s3.eu-central-003.backblazeb2.com/*',
 ];
 
-// None are used. Users could be asked to grant them at any time after installing.
 export const APPROVED_OPTIONAL_PERMISSIONS = [];
 export const APPROVED_OPTIONAL_HOST_PERMISSIONS = [];
 

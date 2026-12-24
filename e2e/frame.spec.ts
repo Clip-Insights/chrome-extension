@@ -1,12 +1,6 @@
 import { expect, test } from './fixtures';
 import { addNote, contentIdOf, notes, openVideo } from './helpers';
 
-/**
- * The storage frame must only serve the panel (docs/adr/0002-extension-origin-storage-frame.md):
- * a youtube.com page script can find and post to the frame, but without the
- * session nonce, which only extension contexts can get, it must get no answer.
- */
-
 test.afterEach(({ extensionErrors }) => {
   expect(extensionErrors, 'extension errors in the page or console').toEqual([]);
 });
@@ -17,7 +11,6 @@ test('a page script cannot talk to the storage frame', async ({ page, serviceWor
   await expect(notes(page)).toHaveCount(1);
   const contentId = await contentIdOf(serviceWorker);
 
-  // Runs in the page's main world, like any YouTube or injected script.
   const answers = await page.evaluate(async (cid) => {
     const frame = document.querySelector<HTMLIFrameElement>('iframe[src*="storage-frame"]');
     if (!frame?.contentWindow) return ['no frame found'];
@@ -34,11 +27,8 @@ test('a page script cannot talk to the storage frame', async ({ page, serviceWor
       });
 
     const results: unknown[] = [];
-    // 1. A request as the first message, no handshake.
     results.push(await attempt(frame.contentWindow, request));
-    // 2. A handshake with a guessed nonce.
     results.push(await attempt(frame.contentWindow, { type: 'clipinsights:storage-hello', nonce: '0'.repeat(64) }));
-    // 3. The page frames the leaked dynamic URL itself and tries again.
     const own = document.createElement('iframe');
     own.src = frame.src;
     own.style.display = 'none';
@@ -53,7 +43,6 @@ test('a page script cannot talk to the storage frame', async ({ page, serviceWor
 
   expect(answers).toEqual(['no answer', 'no answer', 'no answer']);
 
-  // The panel's own connection still works.
   await addNote(page, 'still works');
   await expect(notes(page)).toHaveCount(2);
 });

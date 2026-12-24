@@ -59,8 +59,6 @@ export function KeyPointsView({ insights, onClose }: KeyPointsViewProps) {
             </p>
             <button
               className="clipinsights__btnPrimary"
-              /* A cached result can have zero points; `generate` no-ops on
-               * status 'ready', so regenerate to fetch a fresh one. */
               onClick={() => void (status === 'ready' ? insights.regenerate() : insights.generate())}
             >
               Extract key points

@@ -19,11 +19,6 @@ function stripExtension(filePath) {
   return filePath.replace(/\.(?:[cm]?[jt]sx?)$/, '');
 }
 
-/**
- * Resolve an internal `@/` alias or relative specifier against a repo-relative
- * POSIX importer path (e.g. `src/features/chat/ChatView.tsx`).
- * Returns `null` for bare external/builtin package specifiers.
- */
 export function resolveImportTarget(importerRelPath, specifier) {
   const clean = stripQueryAndHash(specifier);
   if (clean.startsWith('@/')) {
@@ -55,11 +50,6 @@ function isImportMetaGlob(expr) {
   );
 }
 
-/**
- * Extract static imports, re-exports, type imports (`import('...').Foo`),
- * `import.meta.glob(...)`, and dynamic imports from TS/TSX source.
- * Non-literal dynamic imports are returned with `dynamicNonLiteral: true`.
- */
 export function extractImports(sourceText, filePath = 'probe.tsx') {
   const scriptKind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
@@ -181,7 +171,6 @@ function isAllowedPlatformTypeTarget(resolvedTarget) {
   return withoutExt === 'src/platforms/types';
 }
 
-/** Check architectural boundaries for a single source file (repo-relative path + content). */
 export function checkSourceBoundaries(filePath, sourceText) {
   const relFile = toPosix(filePath).replace(/^\.\//, '');
   const violations = [];
@@ -254,7 +243,6 @@ export function checkSourceBoundaries(filePath, sourceText) {
     }
   }
 
-  // Approved token/web-storage boundary across all of src/** (excluding tests).
   if (relFile.startsWith('src/') && !/\.test\.[cm]?[jt]sx?$/.test(relFile)) {
     const scriptKind = relFile.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
     const sourceFile = ts.createSourceFile(relFile, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
@@ -317,7 +305,6 @@ function collectSourceFiles(rootDir, currentDir = path.join(rootDir, 'src')) {
   return results;
 }
 
-/** Check architectural boundaries across every TS/TSX file under `<rootDir>/src`. */
 export function checkDirectoryBoundaries(rootDir) {
   const resolvedRoot = path.resolve(rootDir);
   const files = collectSourceFiles(resolvedRoot).sort();

@@ -20,17 +20,11 @@ export function TimelineList({ items, onEditNote, onDeleteNote, onDeleteScreensh
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, []);
 
-  // Auto-scroll to the newest item, matching v3 behaviour (only when items
-  // were added — deleting shouldn't yank the scroll position).
   useEffect(() => {
     if (items.length > prevCount.current) scrollToEnd();
     prevCount.current = items.length;
   }, [items.length, scrollToEnd]);
 
-  // A freshly added screenshot grows the list *after* the scroll effect ran
-  // (the <img> has no height until it decodes), leaving the view at the top of
-  // the image. Re-scroll when the last item's image finishes loading so the
-  // whole screenshot (and its timestamp) is in view.
   const onLastImageLoad = useCallback(() => scrollToEnd(), [scrollToEnd]);
 
   return (

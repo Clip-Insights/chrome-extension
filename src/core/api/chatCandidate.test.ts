@@ -28,8 +28,6 @@ function save(bundle: ReturnType<typeof writeBundle>) {
 }
 
 beforeEach(() => {
-  // Resolve the temp root first: on macOS it sits under /var, a symlink to /private/var,
-  // which readCandidate's symlink guard would otherwise reject.
   dir = mkdtempSync(join(realpathSync(tmpdir()), 'chat-contract-'));
 });
 

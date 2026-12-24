@@ -3,11 +3,6 @@ import { CLIP_STORE, type ClipStoreName } from '../clipDb';
 import type { ImportRecord } from '../localStore';
 import { LEGACY_STORE, type LegacyRow, type LegacyStoreName } from './types';
 
-/**
- * Pure mapping of `YouTubeNotesDatabase` rows to `ClipInsightsDB` records
- * (NOTES_SYNC.md, B4). The I/O lives in `migration.ts`.
- */
-
 export const TARGET_STORE: Record<LegacyStoreName, ClipStoreName> = {
   [LEGACY_STORE.textNotes]: CLIP_STORE.notes,
   [LEGACY_STORE.screenshots]: CLIP_STORE.screenshots,
@@ -17,12 +12,10 @@ export const TARGET_STORE: Record<LegacyStoreName, ClipStoreName> = {
 
 export interface MapContext {
   platform: string;
-  /** Used for `createdAt` when an old row has none. */
   now: number;
   newClientId: () => string;
 }
 
-/** A screenshot image ready to store: the row's Blob, or its data URL decoded. */
 export interface MigratedImage {
   blob: Blob;
   width?: number;
@@ -32,18 +25,10 @@ export interface MigratedImage {
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const isPositive = (value: unknown): value is number => isFiniteNumber(value) && value > 0;
 
-/**
- * Identity of an old row, stored on the copy. The id alone is not enough: if
- * youtube.com site data is cleared, the old database restarts its ids at 1.
- */
 export function legacyKey(row: LegacyRow): string {
   return `${row.id}:${isFiniteNumber(row.createdAt) ? row.createdAt : ''}`;
 }
 
-/**
- * Decode a `data:` URL into a Blob, or null if it is not a valid one.
- * Done by hand rather than `fetch(dataUrl)`, which the host page's CSP can block.
- */
 export function dataUrlToBlob(dataUrl: string): Blob | null {
   const match = /^data:([^,]*?)(;base64)?,(.*)$/s.exec(dataUrl);
   if (!match) return null;
@@ -60,13 +45,6 @@ export function dataUrlToBlob(dataUrl: string): Blob | null {
   }
 }
 
-/**
- * Map one old row to a new record, or null if the row is unusable (no content
- * key, no text, no image). Unusable rows are left in the old database.
- *
- * Each copy gets a fresh `clientId`, `updatedAt = createdAt` and
- * `syncStatus = 'local'` (sync is off in this release).
- */
 export function mapLegacyRow(
   store: LegacyStoreName,
   row: LegacyRow,
@@ -107,7 +85,6 @@ export function mapLegacyRow(
         ...base,
         clientId: ctx.newClientId(),
         legacyKey: legacyKey(row),
-        // Keep the data URL only if it could not be turned into a Blob.
         ...(image ? { blob: image.blob } : { url: legacyUrl }),
         ...(isPositive(width) && isPositive(height) ? { width, height } : {}),
         blobEvicted: false,
@@ -117,7 +94,6 @@ export function mapLegacyRow(
     }
     case LEGACY_STORE.summaries:
     case LEGACY_STORE.keypoints: {
-      // Very old key points were stored as an array; readers parse both forms.
       const text = typeof row.text === 'string' ? row.text : Array.isArray(row.text) ? JSON.stringify(row.text) : null;
       if (text === null) return null;
       const insight: Omit<SummaryRecord | KeypointsRecord, 'id'> = { ...base, text };

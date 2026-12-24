@@ -30,7 +30,6 @@ function UsageMeter({ label, usage }: { label: string; usage: UsageCounter }) {
   );
 }
 
-/** Account settings: profile, plan and usage details, and logout. */
 export function SettingsView({ onClose, onLogout }: SettingsViewProps) {
   const { profile, plan, loading, error } = useSettings();
 

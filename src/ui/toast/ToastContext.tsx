@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 
-export type ToastType = 'success' | 'error' | 'info';
+type ToastType = 'success' | 'error' | 'info';
 
-export interface Toast {
+interface Toast {
   id: number;
   message: string;
   type: ToastType;
@@ -10,7 +10,6 @@ export interface Toast {
 
 interface ToastContextValue {
   toasts: Toast[];
-  /** Show a transient notification. Replaces the old `alert()` calls. */
   show: (message: string, type?: ToastType) => void;
   dismiss: (id: number) => void;
 }

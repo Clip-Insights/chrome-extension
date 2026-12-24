@@ -15,6 +15,12 @@ describe('parseKeypoints', () => {
     expect(parseKeypoints('["first", "second"]')).toEqual(['first', 'second']);
   });
 
+  it('filters and trims JSON keypoints the same way as array input', () => {
+    const items = [' first ', 0, '  ', null, 'second'];
+    expect(parseKeypoints(JSON.stringify(items))).toEqual(['first', 'second']);
+    expect(parseKeypoints(items)).toEqual(['first', 'second']);
+  });
+
   it('parses a Python-style single-quoted list', () => {
     expect(parseKeypoints("['one', 'two', 'three']")).toEqual(['one', 'two', 'three']);
   });

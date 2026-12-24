@@ -9,7 +9,6 @@ interface ViewHeaderActionProps {
   children: ReactNode;
 }
 
-/** Small icon button for a view header (regenerate, clear, …) with a tooltip. */
 export function ViewHeaderAction({ label, onClick, disabled, danger, children }: ViewHeaderActionProps) {
   return (
     <button
@@ -27,16 +26,10 @@ export function ViewHeaderAction({ label, onClick, disabled, danger, children }:
 interface ViewHeaderProps {
   icon: ReactNode;
   title: string;
-  /** Extra icon actions rendered before the close button. */
   actions?: ReactNode;
   onClose: () => void;
 }
 
-/**
- * Compact header shared by the summary / key points / chat / settings views:
- * a small accent icon chip, the title, and right-aligned icon actions. Kept
- * low so the scrollable content region below gets the panel's height.
- */
 export function ViewHeader({ icon, title, actions, onClose }: ViewHeaderProps) {
   return (
     <div className="clipinsights__viewHeader">

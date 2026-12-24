@@ -12,23 +12,14 @@ import {
   type WireError,
 } from './protocol';
 
-/**
- * Content-script side of the storage frame (docs/adr/0002-extension-origin-storage-frame.md).
- * Creates the hidden frame on first use, authenticates a `MessagePort` to it and
- * sends typed requests with timeouts. One frame per tab; it survives SPA
- * navigations and is recreated if it disappears or stops answering.
- */
-
 const CONNECT_TIMEOUT_MS = 15_000;
-export const REQUEST_TIMEOUT_MS = 20_000;
+const REQUEST_TIMEOUT_MS = 20_000;
 
-/** The frame could not be reached: not loaded, not authenticated, or not answering. */
-export class StorageUnavailableError extends Error {
+class StorageUnavailableError extends Error {
   override name = 'StorageUnavailableError';
 }
 
-/** The frame answered with an error (e.g. `QuotaExceededError`, `VersionError`). */
-export class StorageRequestError extends Error {
+class StorageRequestError extends Error {
   constructor(
     readonly op: StorageOp,
     error: WireError,
@@ -53,7 +44,6 @@ interface Connection {
 }
 
 let connecting: Promise<Connection> | null = null;
-/** The connection `connecting` resolved to, so a stale one never clears a newer one. */
 let active: Connection | null = null;
 let nextId = 1;
 
@@ -75,7 +65,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 
 function createFrame(): { frame: HTMLIFrameElement; loaded: Promise<void> } {
   const frame = document.createElement('iframe');
-  // `use_dynamic_url` makes this a per-session URL that a page cannot guess.
   frame.src = chrome.runtime.getURL(STORAGE_FRAME_PATH);
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
@@ -113,8 +102,6 @@ async function connect(): Promise<Connection> {
         if (isReadyMessage(event.data)) resolve();
       };
     });
-    // The frame runs in the extension's own origin (not the per-session dynamic
-    // host), so the port only ever reaches our page.
     target.postMessage({ type: FRAME_CONNECT }, `chrome-extension://${chrome.runtime.id}`, [channel.port2]);
     channel.port1.postMessage({ type: FRAME_HELLO, nonce });
     await withTimeout(ready, CONNECT_TIMEOUT_MS, 'The storage frame did not accept the connection');
@@ -129,7 +116,6 @@ async function connect(): Promise<Connection> {
   }
 }
 
-/** Drop a dead connection so the next call builds a new frame. */
 function discard(conn: Connection, reason: string): void {
   if (conn.closed) return;
   conn.closed = true;
@@ -149,7 +135,6 @@ function discard(conn: Connection, reason: string): void {
 async function getConnection(): Promise<Connection> {
   if (connecting) {
     const conn = await connecting;
-    // YouTube re-renders parts of the page; if our frame went with it, start over.
     if (conn.frame.isConnected && !conn.closed) return conn;
     discard(conn, 'The storage frame was removed from the page');
   }
@@ -160,7 +145,6 @@ async function getConnection(): Promise<Connection> {
   return connecting;
 }
 
-/** Send one request to the storage frame and wait for its answer. */
 export async function callStorage<K extends StorageOp>(
   op: K,
   args: OpArgs<K>,
@@ -173,7 +157,6 @@ export async function callStorage<K extends StorageOp>(
   return new Promise<OpResult<K>>((resolve, reject) => {
     const timer = setTimeout(() => {
       conn.pending.delete(id);
-      // A frame that doesn't answer is presumed dead; rebuild it next time.
       discard(conn, 'The storage frame stopped answering');
       reject(new StorageUnavailableError(`Storage did not answer "${op}" within ${timeoutMs / 1000} s`));
     }, timeoutMs);

@@ -22,9 +22,6 @@ function chromeArgs(): string[] {
     '--enable-unsafe-extension-debugging',
     '--mute-audio',
     '--autoplay-policy=no-user-gesture-required',
-    // Anything that slips past request interception (non-HTTP traffic, a missed
-    // route) must fail to resolve rather than reach a real host. Routed requests
-    // are fulfilled before DNS, so the mocks are unaffected.
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1',
   ];
 }
@@ -51,11 +48,6 @@ export interface IsolatedFixtures {
   serviceWorker: Worker;
   page: Page;
   extensionErrors: string[];
-  /**
-   * Simulate an in-place extension update by bumping `manifest.json` version in
-   * this test's unpacked build copy and reloading via CDP `Extensions.loadUnpacked`.
-   * Returns the fresh service worker instance after the update.
-   */
   simulateExtensionUpdate: (nextVersion: string) => Promise<Worker>;
 }
 
@@ -95,7 +87,6 @@ export const test = base.extend<IsolatedFixtures>({
       args: chromeArgs(),
     });
 
-    // Attach context-wide error listeners so page, storage frame, and worker errors are all caught.
     context.on('weberror', (err) => {
       extensionErrors.push(`weberror: ${err.error().message}`);
     });
@@ -134,7 +125,6 @@ export const test = base.extend<IsolatedFixtures>({
   },
 
   page: async ({ context, extensionId }, use) => {
-    // Ensure the extension is loaded before any navigation starts.
     void extensionId;
     const page = context.pages()[0] ?? (await context.newPage());
     await use(page);
@@ -158,14 +148,12 @@ export const test = base.extend<IsolatedFixtures>({
   },
 });
 
-/** Open the intercepted synthetic YouTube watch page and wait for the Shadow DOM panel. */
 export async function openSyntheticWatchPage(page: Page, url = SYNTHETIC_VIDEO_URL): Promise<void> {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.locator('#clip-insights-host').waitFor({ state: 'attached', timeout: 15_000 });
   await page.locator('#clipinsights__noteInput').waitFor({ state: 'visible', timeout: 15_000 });
 }
 
-/** Sign in via the real panel UI against the intercepted synthetic login endpoint. */
 export async function signInViaPanel(
   page: Page,
   email = SYNTHETIC_EMAIL,
@@ -176,7 +164,6 @@ export async function signInViaPanel(
   await page.locator('input.clipinsights__loginInputs[placeholder="Password"]').fill(password);
   await page.locator('#clipinsights__submitLogin').click();
   await page.locator('#clipinsights__loginBtn > span', { hasText: 'Settings' }).waitFor({ state: 'visible', timeout: 10_000 });
-  // Dismiss the transient "Signed in" toast so bottom panel controls are immediately clickable.
   const signedInToast = page.locator('.clipinsights__toast--success', { hasText: 'Signed in' });
   if (await signedInToast.isVisible().catch(() => false)) {
     await signedInToast.click();
@@ -184,7 +171,6 @@ export async function signInViaPanel(
   }
 }
 
-/** Trigger the service worker's periodic sync alarm immediately. */
 export async function triggerSyncAlarm(sw: Worker): Promise<void> {
   await sw.evaluate(() => chrome.alarms.create('clipinsights-sync', { when: Date.now() + 25 }));
 }

@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, vi } from 'vitest';
-// Minimal stateful React hook harness so we can execute the real `useChat` hook
-// in Vitest's node environment without adding a DOM runtime.
 const hookState: unknown[] = [];
 let cursor = 0;
 

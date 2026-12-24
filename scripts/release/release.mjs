@@ -1,12 +1,3 @@
-// Release evidence for the Chrome Web Store package (plan L1) and the split
-// between gates and scheduled live checks (plan L2). No dependencies.
-// Nothing here uploads, publishes or calls a live service.
-//
-//   pack <build-dir> --out <zip>                      Deterministic store archive of the build output
-//   qualify <zip> --sha <sha> [--out report.json]      Inspect the exact archive that would be uploaded
-//   gate --sha <sha> --check-runs <json> [--ref R]      Merged on the default branch with required checks green
-//   evidence --gate <json> --archive <json> --out <json>
-//   describe [--trigger T] | require <check-id>         Scheduled check owners and switches
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,7 +37,6 @@ function requireSha(value, what) {
   return value;
 }
 
-/** Chrome versions: one to four dot-separated integers, each 0-65535, no leading zeros. */
 export function parseVersion(text) {
   const parts = String(text).split('.');
   if (parts.length < 1 || parts.length > 4 || parts.some((p) => !/^(0|[1-9]\d{0,4})$/.test(p) || Number(p) > 65535)) {
@@ -72,13 +62,11 @@ function listFiles(root, dir = root) {
 }
 
 export function pack(buildDir) {
-  // Source maps stay: CRXJS lists some of them as web-accessible resources.
   const files = listFiles(buildDir);
   if (!files.includes('manifest.json')) throw new Hold(`${buildDir} has no manifest.json at its root`);
   return writeZip(files.map((name) => [name, readFileSync(join(buildDir, name))]));
 }
 
-/** Every http(s) origin written out in the text, parsed the way a browser would. */
 function originsIn(text) {
   const found = new Set();
   for (const [url] of text.matchAll(/\bhttps?:\/\/[^\s"'`<>\\()[\]{},;/?#]+/gi)) {
@@ -87,7 +75,6 @@ function originsIn(text) {
   return found;
 }
 
-/** Read a file as committed at the SHA, so local edits cannot change the evidence. */
 function atRevision(sha, path, repo) {
   const result = git(['show', `${sha}:${path}`], repo);
   return result.ok ? result.out : null;
@@ -105,7 +92,6 @@ export function qualify(zip, sha, { policy = POLICY, repo = ROOT } = {}) {
   const manifest = JSON.parse(entries.get('manifest.json')?.toString('utf8') ?? 'null');
   if (!manifest) throw new Hold('manifest.json is not at the archive root');
 
-  // The existing build check: MV3, packaged entries and assets, exact permission lists.
   const dir = mkdtempSync(join(tmpdir(), 'clip-archive-'));
   try {
     for (const [name, data] of entries) {
@@ -137,7 +123,6 @@ export function qualify(zip, sha, { policy = POLICY, repo = ROOT } = {}) {
 
   for (const name of names) {
     const segments = name.split('/');
-    // `src/dev/` matches that whole folder path at any depth; a name without a slash matches a file or folder.
     const isForbidden = (p) => (p.endsWith('/') ? `/${name}`.includes(`/${p}`) : segments.includes(p));
     if (rules.forbidden_paths.some(isForbidden) || segments.some((s) => s === '.env' || s.startsWith('.env.'))) {
       fail(`test-only or local path packaged: ${name}`);

@@ -8,19 +8,12 @@ import { drainOutbox } from './outbox';
 import { pullChanges } from './pull';
 import { backoffMs, planTransition } from './rules';
 
-/**
- * One sync run: check the mode, settle mode changes, send the outbox, pull.
- * Runs in the service worker on alarms, after local writes, and at sign-in.
- */
-
-/** `chrome.storage.local` key: epoch ms of the last daily maintenance (eviction, error retry). */
-export const LAST_MAINTENANCE_KEY = 'clipinsights_lastSyncMaintenanceAt';
+const LAST_MAINTENANCE_KEY = 'clipinsights_lastSyncMaintenanceAt';
 
 const RATE_LIMIT_FALLBACK_MS = 60_000;
 
 async function enterMode(state: SyncState, mode: SyncMode, owner: string | null, deleteAfter: string | null): Promise<SyncState> {
   const plan = planTransition(state, { mode, owner });
-  // Publish the mode first, so panel writes made from now on already get the new status.
   const next = await updateSyncState({ mode, owner: owner ?? state.owner, deleteAfter, ...(plan.resetCursor ? { cursor: null } : {}) });
   await exclusive(async () => {
     if (plan.dropPreviousAccount) await dropPreviousAccount();
@@ -52,7 +45,6 @@ async function recordFailure(state: SyncState, error: unknown): Promise<void> {
       return;
     }
     if (error.status === 429 && (error.reason === 'sync_not_available' || error.reason === 'sync_read_only')) {
-      // The plan changed under us; the next run picks the new mode up from status/.
       await enterMode(state, error.reason === 'sync_read_only' ? 'read_only' : 'unavailable', state.owner, state.deleteAfter);
       return;
     }
@@ -80,7 +72,6 @@ async function runOnce(force: boolean): Promise<void> {
     const status = await fetchStatus(runUserId);
     state = await enterMode(state, status.mode, runUserId, status.delete_after);
     if (state.mode === 'enabled') {
-      // Catches records written while the frame still saw the old mode.
       await exclusive(() => queueLocalRecords());
     }
     if (state.mode === 'enabled' || state.mode === 'read_only') {
@@ -111,10 +102,6 @@ let running: Promise<void> | null = null;
 let again = false;
 let againForced = false;
 
-/**
- * Start a sync run, or ask the running one to go once more when it ends.
- * `force` ignores the backoff (the user just signed in).
- */
 export function requestSync(force = false): Promise<void> {
   if (running) {
     again = true;

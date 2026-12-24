@@ -2,11 +2,6 @@ import { API_URL } from '@/core/api/env';
 import { getValidAccessToken, tokenUserId, tryRefresh } from '@/core/auth/tokens';
 import { getToken } from '@/core/auth/tokenStore';
 
-/**
- * Client for the backend sync API (`/api/sync/`, backend docs/NOTES_SYNC.md,
- * "API contract"). Runs in the service worker. Timestamps are epoch ms.
- */
-
 export type ServerMode = 'enabled' | 'read_only' | 'unavailable';
 
 export interface StatusResponse {
@@ -52,7 +47,6 @@ export interface ServerInsight extends ServerBase {
 
 export type ServerItem = ServerNote | ServerScreenshot | ServerInsight;
 
-/** A write the outbox sends through `push/`. */
 export type PushItem =
   | { type: 'note'; client_id: string; platform: string; content_id: string; text: string; video_timestamp: number; created_at: number; updated_at: number; deleted: boolean }
   | { type: 'summary' | 'keypoints'; platform: string; content_id: string; text: string; updated_at: number; deleted: boolean }
@@ -62,7 +56,7 @@ export type PushResult =
   | { type: string; client_id: string | null; content_id: string; status: 'applied' | 'unchanged' | 'stale'; item: ServerItem }
   | { type: string; client_id: string | null; content_id: string; status: 'rejected'; reason: string; message?: string };
 
-export interface UploadRequest {
+interface UploadRequest {
   client_id: string;
   platform: string;
   content_id: string;
@@ -75,26 +69,21 @@ export interface UploadRequest {
   size_bytes: number;
 }
 
-export type UploadUrlResponse =
+type UploadUrlResponse =
   | { status: 'already_committed'; screenshot: ServerScreenshot; upload: null }
   | { status: 'upload_required'; screenshot: ServerScreenshot; upload: { method: 'PUT'; url: string; headers: Record<string, string>; expires_in: number } };
 
-export interface ChangesResponse {
+interface ChangesResponse {
   items: ServerItem[];
   next_cursor: string;
   has_more: boolean;
 }
 
-/**
- * A failed sync call. `status` 0 is a network failure. `reason` is the
- * backend's `reason` (e.g. `storage_limit`, `rate_limited`) when it sent one.
- */
 export class SyncApiError extends Error {
   constructor(
     readonly status: number,
     readonly reason: string,
     message: string,
-    /** Epoch ms after which a retry may succeed (`resets_at` / `Retry-After`). */
     readonly retryAt: number | null = null,
   ) {
     super(message);
@@ -124,7 +113,6 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-/** Authenticated JSON call with one refresh-and-retry on 401 and account-switch guard. */
 async function call<T>(path: string, init: RequestInit = {}, expectedUserId?: string | null): Promise<T> {
   const token = await getValidAccessToken();
   if (!token) throw new SyncApiError(401, 'signed_out', 'Not signed in');
@@ -194,13 +182,11 @@ export const fetchImageUrl = (
 ): Promise<{ image_url: string; expires_in: number }> =>
   call(`screenshots/${encodeURIComponent(clientId)}/image-url/`, {}, expectedUserId);
 
-/** PUT the image to its presigned URL (the bucket, not our API: no auth header). */
 export async function putObject(url: string, headers: Record<string, string>, blob: Blob): Promise<void> {
   const response = await send(url, { method: 'PUT', headers, body: blob });
   if (!response.ok) throw new SyncApiError(response.status, 'upload_failed', `Image upload failed (HTTP ${response.status})`);
 }
 
-/** GET image bytes from a presigned URL. */
 export async function getObject(url: string): Promise<Blob> {
   const response = await send(url, {});
   if (!response.ok) throw new SyncApiError(response.status, 'download_failed', `Image download failed (HTTP ${response.status})`);

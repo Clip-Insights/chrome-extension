@@ -1,35 +1,17 @@
-/**
- * The sync state shared by the service worker (which writes it) and the
- * storage frame (which reads the mode to decide how new records are stored).
- * Kept in `chrome.storage.local` under one key. Worker-safe.
- */
-
-/**
- * `enabled`, `read_only` and `unavailable` are the server's modes
- * (backend docs/NOTES_SYNC.md, "Access by plan"). `signed_out` means nobody is
- * signed in, or the last status check has not happened yet.
- */
 export type SyncMode = 'enabled' | 'read_only' | 'unavailable' | 'signed_out';
 
 export interface SyncState {
   mode: SyncMode;
-  /** Account the synced records belong to (JWT `user_id`). */
   owner: string | null;
-  /** `next_cursor` of the last applied `changes/` page; null before the first pull. */
   cursor: string | null;
-  /** In `read_only`: when the server deletes the data (ISO-8601). */
   deleteAfter: string | null;
-  /** Epoch ms before which the worker must not call the API (backoff, rate limit). */
   retryAt: number;
-  /** Consecutive failed runs, for exponential backoff. */
   failures: number;
-  /** Epoch ms of the last run that finished without error. */
   lastSyncedAt: number | null;
-  /** Short description of the last failure, for the status UI. */
   lastError: string | null;
 }
 
-export const SYNC_STATE_KEY = 'clipinsights_syncState';
+const SYNC_STATE_KEY = 'clipinsights_syncState';
 
 export const INITIAL_SYNC_STATE: SyncState = {
   mode: 'signed_out',
@@ -44,7 +26,6 @@ export const INITIAL_SYNC_STATE: SyncState = {
 
 const MODES: readonly SyncMode[] = ['enabled', 'read_only', 'unavailable', 'signed_out'];
 
-/** Read a stored value defensively: anything unexpected falls back to the initial state. */
 export function parseSyncState(value: unknown): SyncState {
   if (typeof value !== 'object' || value === null) return { ...INITIAL_SYNC_STATE };
   const v = value as Partial<Record<keyof SyncState, unknown>>;
@@ -67,7 +48,6 @@ export async function readSyncState(): Promise<SyncState> {
   return parseSyncState(stored[SYNC_STATE_KEY]);
 }
 
-/** Merge `patch` into the stored state. Only the service worker writes it. */
 export async function updateSyncState(patch: Partial<SyncState>): Promise<SyncState> {
   const next = { ...(await readSyncState()), ...patch };
   await chrome.storage.local.set({ [SYNC_STATE_KEY]: next });
@@ -77,10 +57,6 @@ export async function updateSyncState(patch: Partial<SyncState>): Promise<SyncSt
 let cachedMode: Promise<SyncMode> | null = null;
 let listening = false;
 
-/**
- * The current mode, cached and kept fresh through `chrome.storage.onChanged`.
- * Used by the storage frame on every write, so it must be cheap.
- */
 export function currentSyncMode(): Promise<SyncMode> {
   if (!listening && typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
     listening = true;

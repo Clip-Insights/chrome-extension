@@ -18,8 +18,6 @@ export function NoteItem({ note, onEdit, onDelete, onSeek }: NoteItemProps) {
   const [draft, setDraft] = useState(note.text);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close the options menu on an outside click. `composedPath` is used so the
-  // check works across the panel's shadow DOM boundary.
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (event: MouseEvent) => {

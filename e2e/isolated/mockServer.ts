@@ -3,7 +3,6 @@ import type { BrowserContext, Request, Route } from '@playwright/test';
 export const SYNTHETIC_API_ORIGIN = 'https://api.e2e.invalid';
 export const SYNTHETIC_VIDEO_ID = 'e3isolated1';
 export const SYNTHETIC_VIDEO_URL = `https://www.youtube.com/watch?v=${SYNTHETIC_VIDEO_ID}`;
-// A UUID string, as the profile contract requires (contracts/http/profile.json).
 export const SYNTHETIC_USER_ID = '00000000-0000-4000-8000-0000000000e3';
 export const SYNTHETIC_EMAIL = 'pro@e2e.invalid';
 export const SYNTHETIC_PASSWORD = 'synthetic-e3-password';
@@ -44,10 +43,6 @@ function base64UrlEncode(value: string): string {
     .replace(/=+$/g, '');
 }
 
-/**
- * Create a structurally valid synthetic JWT with `user_id` and future `exp`
- * claims matching SimpleJWT's payload shape read by `src/core/auth/tokens.ts`.
- */
 export function makeSyntheticJwt(userId = SYNTHETIC_USER_ID, ttlSeconds = 3600): string {
   const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payload = base64UrlEncode(
@@ -159,10 +154,6 @@ export interface RecordedApiCall {
   body?: unknown;
 }
 
-/**
- * Minimal synthetic YouTube watch page HTML providing the exact DOM anchors
- * `YouTubeAdapter` and `fetchYouTubeTranscript` expect, with zero external assets.
- */
 export function buildSyntheticWatchHtml(videoId: string, panelWidth = 360): string {
   return `<!doctype html>
 <html lang="en">
@@ -311,7 +302,6 @@ export class IsolatedNetworkController {
 
   private readonly pendingCancels = new Set<() => void>();
 
-  /** Register a cleanup hook for any deferred held inside a test route handler. */
   trackDeferred<T>(deferred: Deferred<T>, fallbackValue: T): Deferred<T> {
     const cancel = () => deferred.resolve(fallbackValue);
     this.pendingCancels.add(cancel);
@@ -319,7 +309,6 @@ export class IsolatedNetworkController {
     return deferred;
   }
 
-  /** Unblock any held route handlers before closing the browser context. */
   releaseAllPending(): void {
     for (const cancel of [...this.pendingCancels]) cancel();
     this.pendingCancels.clear();
@@ -327,8 +316,6 @@ export class IsolatedNetworkController {
 
   async install(context: BrowserContext): Promise<void> {
     await context.route('**/*', (route) => this.handleRoute(route));
-    // `context.route` only sees HTTP(S). Refuse every WebSocket and record it so
-    // the afterEach assertion fails instead of a real connection being attempted.
     await context.routeWebSocket(/.*/, async (ws) => {
       this.unexpectedRequests.push(`WEBSOCKET ${ws.url()}`);
       await ws.close({ code: 1008, reason: 'Blocked by isolated e2e' });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import manifest from '../manifest.config';
 
-/** Chrome host match: `*.` matches the host itself and any subdomain. */
 function hostMatches(pattern: string, url: string): boolean {
   const { protocol, hostname } = new URL(url);
   const [, scheme, host] = /^(\w+):\/\/([^/]+)\//.exec(pattern) ?? [];

@@ -13,11 +13,6 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const SYNC_STATE_KEY = 'clipinsights_syncState';
 const STORAGE_NONCE_KEY = 'clipinsights_storageNonce';
 
-/**
- * The panel height is defined once, as `--ci-panel-height` in src/ui/styles.css.
- * Compare against that computed value rather than a copy of the number, so a
- * deliberate design change does not need a matching edit here.
- */
 function expectPanelHeight(metrics: { panelHeight: number; panelHeightVar: string }): void {
   expect(metrics.panelHeightVar, '--ci-panel-height resolves to a pixel length').toMatch(/^\d+(\.\d+)?px$/);
   const expected = Math.round(Number.parseFloat(metrics.panelHeightVar));
@@ -35,14 +30,12 @@ test('1. note capture through the real UI lands in ClipInsightsDB visible to the
   serviceWorker,
   extensionId,
 }) => {
-  // Confirm the loaded build carries only the unmodified production YouTube manifest rule.
   const manifest = await serviceWorker.evaluate(() => chrome.runtime.getManifest());
   expect(manifest.content_scripts?.map((cs) => cs.matches)).toEqual([['https://www.youtube.com/*']]);
   expect(manifest.permissions).toEqual(['identity', 'storage', 'unlimitedStorage', 'alarms']);
 
   await openSyntheticWatchPage(page);
 
-  // Confirm the hidden storage frame is mounted via its per-session dynamic URL.
   const frameSrc = await page.locator('iframe[src*="storage-frame"]').getAttribute('src');
   expect(frameSrc).toMatch(/^chrome-extension:\/\/[0-9a-f-]+\/src\/storage-frame\/index\.html$/);
   expect(frameSrc).not.toContain(extensionId);
@@ -51,7 +44,6 @@ test('1. note capture through the real UI lands in ClipInsightsDB visible to the
   await addNote(page, noteText);
   await expect(notes(page)).toHaveText([noteText]);
 
-  // Read ClipInsightsDB directly from the service worker to prove unpartitioned extension storage.
   const storedNotes = await readAll(serviceWorker, 'notes');
   expect(storedNotes).toHaveLength(1);
   expect(storedNotes[0]).toMatchObject({
@@ -80,7 +72,6 @@ test('2. pending note survives a simulated extension update and service worker r
     .poll(async () => ((await storageGet(serviceWorker, SYNC_STATE_KEY)) as { mode?: string } | undefined)?.mode)
     .toBe('enabled');
 
-  // Hold push/ so the newly captured note remains genuinely pending across the simulated update.
   const pushArrivedAfterUpdate = createDeferred<void>();
   let isAfterUpdate = false;
   const heldPush = network.trackDeferred(createDeferred<{ results: SyntheticPushResult[] }>(), { results: [] });
@@ -111,7 +102,6 @@ test('2. pending note survives a simulated extension update and service worker r
     deleted: false,
   });
 
-  // Record in-memory state + session nonce on the pre-update service worker.
   const beforeUpdate = await serviceWorker.evaluate(async (nonceKey) => {
     (globalThis as Record<string, unknown>).__e3UpdateMarker = 'v1';
     const session = await chrome.storage.session.get(nonceKey);
@@ -122,7 +112,6 @@ test('2. pending note survives a simulated extension update and service worker r
   }, STORAGE_NONCE_KEY);
   expect(beforeUpdate.nonce).toBeTruthy();
 
-  // Trigger a real in-place extension version bump (4.1.0 -> 4.1.1) and reload via CDP.
   isAfterUpdate = true;
   const updatedWorker = await simulateExtensionUpdate('4.1.1');
   await pushArrivedAfterUpdate.promise;
@@ -133,11 +122,9 @@ test('2. pending note survives a simulated extension update and service worker r
   }));
   expect(afterWorkerState).toEqual({ version: '4.1.1', marker: null });
 
-  // Reload the watch page so fresh content scripts + storage frame connect to the updated worker.
   await openSyntheticWatchPage(page);
   await expect(notes(page)).toHaveText([pendingNoteText]);
 
-  // Verify the storage frame performed a brand-new nonce handshake after the update.
   const nonceAfter = await updatedWorker.evaluate(
     async (nonceKey) => (await chrome.storage.session.get(nonceKey))[nonceKey] as string | undefined,
     STORAGE_NONCE_KEY,
@@ -145,7 +132,6 @@ test('2. pending note survives a simulated extension update and service worker r
   expect(nonceAfter).toBeTruthy();
   expect(nonceAfter).not.toBe(beforeUpdate.nonce);
 
-  // Verify the pending record is completely intact in ClipInsightsDB from the restarted worker.
   const afterUpdateNotes = await readAll(updatedWorker, 'notes');
   expect(afterUpdateNotes).toHaveLength(1);
   expect(afterUpdateNotes[0]).toMatchObject({
@@ -157,7 +143,6 @@ test('2. pending note survives a simulated extension update and service worker r
   });
 
   await contentFetchedAfterUpdate.promise;
-  // Release the held push and confirm the survived pending note finishes syncing without disappearing.
   heldPush.resolve({
     results: [
       {
@@ -194,7 +179,6 @@ test('3. failed chat stream renders partial answer and error visibly separate', 
   await signInViaPanel(page);
   await expect(page.locator('#clipinsights__loginBtn > span').first()).toHaveText('Settings');
 
-  // Return an S3 error frame after a valid partial JSON token.
   network.chatHandler = () => ({
     status: 200,
     contentType: 'text/event-stream; charset=utf-8',
@@ -213,24 +197,20 @@ test('3. failed chat stream renders partial answer and error visibly separate', 
   await expect(botMessage).toHaveAttribute('data-status', 'interrupted');
   await expect(botMessage).toHaveClass(/clipinsights__message--interrupted/);
 
-  // Answer body keeps only the partial token, never concatenated with the error text.
   const answerBody = botMessage.locator('.clipinsights__md');
   await expect(answerBody).toBeVisible();
   await expect(answerBody).toHaveText('Partial answer');
   await expect(answerBody).not.toContainText('Something went wrong');
   await expect(answerBody).not.toContainText('Error');
 
-  // Error is rendered visibly in its own separate alert region.
   const errorAlert = botMessage.locator('.clipinsights__messageError[role="alert"]');
   await expect(errorAlert).toBeVisible();
   await expect(errorAlert).toHaveText('Response interrupted — Something went wrong');
   const errorToast = toasts(page).filter({ hasText: 'Something went wrong' });
   await expect(errorToast).toHaveCount(1);
-  // Dismiss the transient toast so the chat send button is immediately clickable for the follow-up.
   await errorToast.click();
   await expect(errorToast).toHaveCount(0);
 
-  // A follow-up question succeeds and omits the interrupted message from chat_history.
   let followUpHistory: unknown = null;
   network.chatHandler = (body) => {
     followUpHistory = body.chat_history;
@@ -263,7 +243,6 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     .poll(async () => ((await storageGet(serviceWorker, SYNC_STATE_KEY)) as { mode?: string } | undefined)?.mode)
     .toBe('enabled');
 
-  // Intercept the first push (Revision A) and hold it in flight while the user edits to Revision B.
   const revAPushReceived = createDeferred<SyntheticPushItem>();
   const revAPushRelease = network.trackDeferred(createDeferred<{ results: SyntheticPushResult[] }>(), { results: [] });
   const revBPushReceived = createDeferred<SyntheticPushItem>();
@@ -283,7 +262,6 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     return revBPushRelease.promise;
   };
 
-  // Step 1: Create Revision A through the real UI and kick sync immediately.
   await addNote(page, 'Revision A original');
   await expect(notes(page)).toHaveText(['Revision A original']);
   await triggerSyncAlarm(serviceWorker);
@@ -292,8 +270,6 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
   expect(pushedRevA.text).toBe('Revision A original');
   expect(pushedRevA.client_id).toMatch(UUID_V4);
 
-  // Step 2: While Revision A's push is still in flight, edit the note in the real UI to Revision B.
-  // Wait briefly so Revision B's updatedAt is strictly greater than Revision A's updated_at.
   await page.waitForTimeout(25);
   await page.locator('.clipinsights__note-menu-btn').first().click();
   await page.locator('.clipinsights__note-menu-dropdown button', { hasText: 'Edit' }).click();
@@ -314,8 +290,6 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     })
     .toEqual({ text: 'Revision B newer local edit', syncStatus: 'pending', newer: true });
 
-  // Step 3: Deliver both a stale Revision A push acknowledgement and a stale Revision A server copy
-  // via changes/ and content/.
   const staleServerNote: SyntheticServerItem = {
     type: 'note',
     client_id: String(pushedRevA.client_id),
@@ -352,14 +326,11 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     ],
   });
 
-  // Wait for the in-flight sync run to finish pulling the stale changes/ feed.
   await changesPolled.promise;
-  // Wait for the sync run to record its cursor (proving pullChanges finished applying server items).
   await expect
     .poll(async () => ((await storageGet(serviceWorker, SYNC_STATE_KEY)) as { cursor?: string | null } | undefined)?.cursor)
     .toBe('cursor-stale-a');
 
-  // The stale pull must not touch Revision B: the unsent local edit has to stay pending in ClipInsightsDB.
   const rowsAfterStalePull = await readAll(serviceWorker, 'notes');
   expect(rowsAfterStalePull).toHaveLength(1);
   expect(rowsAfterStalePull[0]).toMatchObject({
@@ -369,8 +340,6 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     deleted: false,
   });
 
-  // Step 4: Reload the YouTube watch page (which calls openContent -> GET /api/sync/content/
-  // returning the same stale Revision A). Revision B should still win in the UI and in ClipInsightsDB.
   await openSyntheticWatchPage(page);
   await contentFetchedAfterReload.promise;
   await expect(notes(page)).toHaveText(['Revision B newer local edit']);
@@ -384,7 +353,6 @@ test('4. stale sync acknowledgement and older server item preserve a newer pendi
     deleted: false,
   });
 
-  // Confirm the subsequent push sends Revision B, then let it settle cleanly.
   await triggerSyncAlarm(serviceWorker);
   const pushedRevB = await revBPushReceived.promise;
   expect(pushedRevB.text).toBe('Revision B newer local edit');
@@ -423,11 +391,9 @@ for (const panelWidth of [320, 360] as const) {
     await signInViaPanel(page);
     await expect(page.locator('#clipinsights__loginBtn > span').first()).toHaveText('Settings');
 
-    // Add a note to exercise the timeline list at this width.
     await addNote(page, 'Layout check note verifying clean wrapping without overflow');
     await expect(notes(page)).toHaveCount(1);
 
-    // Measure main view container, buttons, labels, and composer inside Shadow DOM.
     const mainMetrics = await page.evaluate(() => {
       const host = document.querySelector('#clip-insights-host');
       const shadow = host?.shadowRoot;
@@ -492,7 +458,6 @@ for (const panelWidth of [320, 360] as const) {
       ).toBe(false);
     }
 
-    // Open Chat view and trigger an interrupted error + error toast to check error banners at this width.
     await page.locator('#clipinsights__chatBtn').click();
     await expect(page.locator('#clipinsights__contextTime')).toHaveText('Full video context');
     await page.locator('#clipinsights__chatInput').fill('Check narrow error banner layout');
@@ -555,7 +520,6 @@ for (const panelWidth of [320, 360] as const) {
     expect(chatMetrics.sendBtn.withinHorizontally).toBe(true);
     expect(chatMetrics.closeBtn.withinHorizontally).toBe(true);
 
-    // Return to Main view, open Settings, and check Settings layout at this width too.
     await page.locator('.clipinsights__viewActions .clipinsights__iconBtn').click();
     await expect(page.locator('#clipinsights__mainContent')).toBeVisible();
 
@@ -588,7 +552,6 @@ for (const panelWidth of [320, 360] as const) {
     expect(settingsMetrics.settingsBodyOverflowX).toBeLessThanOrEqual(0);
     expect(settingsMetrics.logoutWithinHorizontally).toBe(true);
 
-    // Sign out and verify the Login view also fits cleanly with zero horizontal overflow.
     await page.locator('.clipinsights__logoutBtn').click();
     const loggedOutToast = toasts(page).filter({ hasText: 'Successfully logged out.' });
     if (await loggedOutToast.isVisible().catch(() => false)) await loggedOutToast.click();

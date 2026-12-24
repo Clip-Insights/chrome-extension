@@ -12,13 +12,11 @@ export interface UseExport {
   uploadPdf: () => Promise<void>;
 }
 
-/** Builds the PDF from the database (source of truth), then downloads or uploads it. */
 export function useExport(): UseExport {
   const { adapter, ctx } = usePlatform();
   const { show } = useToast();
 
   const buildInput = useCallback(async (): Promise<PdfInput> => {
-    // Download screenshot images this device does not hold yet (synced from elsewhere).
     await refreshFromServer(ctx.contentId);
     const [timeline, summary, keypoints] = await Promise.all([
       getTimeline(ctx.contentId),
@@ -26,8 +24,6 @@ export function useExport(): UseExport {
       getKeypoints(ctx.contentId),
     ]);
     return {
-      // Read the title fresh so the PDF/filename match the current video, not a
-      // stale title captured at mount time.
       title: adapter.getTitle(),
       contentUrl: ctx.contentUrl,
       timeline,

@@ -1,4 +1,3 @@
-// Run from the trusted extension checkout. Only fixture bytes come from the backend.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -48,7 +47,6 @@ function replay(client, directory) {
     const env = { ...process.env, CHAT_CANDIDATE: directory, VITE_API_URL: 'https://api.invalid' };
     delete env.CHAT_LEGACY_SRC;
     if (client !== 'current') {
-      // Extract only pinned release sources. Never install or run a second toolchain.
       const archive = execFileSync('git', ['archive', releases[client], 'src'], { maxBuffer: 16 << 20 });
       execFileSync('tar', ['-xf', '-', '-C', temp], { input: archive });
       env.CHAT_LEGACY_SRC = join(temp, 'src');

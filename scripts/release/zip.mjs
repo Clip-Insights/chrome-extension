@@ -1,16 +1,10 @@
-// Minimal ZIP writer and strict reader for Chrome Web Store packages.
-// No dependencies. The writer is deterministic: sorted entries, fixed timestamps
-// and permissions, so the same build output always has the same SHA-256.
-// The reader refuses anything a store package should never contain: unsafe or
-// duplicate paths, symlinks, encryption, ZIP64, multi-disk archives and data
-// that does not match its recorded CRC or size.
 import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
 const UTF8 = 0x0800;
-const DOS_DATE_1980 = 0x21; // 1980-01-01
+const DOS_DATE_1980 = 0x21;
 const FILE_MODE = 0o100644;
 const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 
@@ -49,7 +43,7 @@ export function writeZip(files) {
     local.writeUInt16LE(nameBytes.length, 26);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(CENTRAL, 0);
-    central.writeUInt16LE(0x0314, 4); // made by Unix, spec 2.0
+    central.writeUInt16LE(0x0314, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(UTF8, 8);
     central.writeUInt16LE(8, 10);

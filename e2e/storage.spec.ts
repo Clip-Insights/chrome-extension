@@ -22,13 +22,6 @@ import {
   toasts,
 } from './helpers';
 
-/**
- * Storage behaviour of the built extension on real YouTube: the panel's data in
- * ClipInsightsDB (extension origin), retention, the once-a-day purge gate, Blob
- * screenshots, per-video limits, data-URL screenshots, and PDF export.
- * See docs/adr/0002-extension-origin-storage-frame.md.
- */
-
 test.afterEach(({ extensionErrors }) => {
   expect(extensionErrors, 'extension errors in the page or console').toEqual([]);
 });
@@ -42,8 +35,6 @@ test('panel writes land in ClipInsightsDB, readable by the service worker', asyn
   await captureScreenshot(page);
   await expect(screenshots(page)).toHaveCount(1);
 
-  // If Chrome ever partitioned the frame's storage under youtube.com, these
-  // would be missing here (ADR 0002).
   const [note] = await readAll(serviceWorker, 'notes');
   expect(note).toMatchObject({
     text: 'written through the frame',
@@ -67,7 +58,6 @@ test('retention deletes expired local rows and keeps fresh and non-local ones in
   serviceWorker,
 }) => {
   await openVideo(page);
-  // Let the first mount's purge finish so it cannot race the seeding below.
   await expect.poll(() => storageGet(serviceWorker, LAST_PURGE_KEY), { timeout: 20_000 }).toEqual(expect.any(Number));
   const now = Date.now();
   const old = now - 6 * DAY_MS;
@@ -78,7 +68,6 @@ test('retention deletes expired local rows and keeps fresh and non-local ones in
         : store === 'screenshots'
           ? { clientId: `${store}-${tag}`, url: 'data:,', blobEvicted: false, videoTimestamp: 1 }
           : { text: tag };
-    // Summaries and key points are one per video, so every row gets its own video.
     await addRows(serviceWorker, store, [
       { ...syncFields('ret-old-1', old), ...extra('old-1') },
       { ...syncFields('ret-old-2', old), ...extra('old-2') },
@@ -101,12 +90,10 @@ test('retention deletes expired local rows and keeps fresh and non-local ones in
 
 test('retention runs at most once a day', async ({ page, serviceWorker }) => {
   await openVideo(page);
-  // The first mount purged and recorded the time. Add an expired row.
   await expect.poll(() => storageGet(serviceWorker, LAST_PURGE_KEY), { timeout: 20_000 }).toEqual(expect.any(Number));
   await addRows(serviceWorker, 'keypoints', [{ ...syncFields('gate-old', Date.now() - 6 * DAY_MS), text: 'old' }]);
 
   await openVideo(page);
-  // Longer than the idle-callback timeout (10 s), so a purge would have run.
   await page.waitForTimeout(11_000);
   expect(await readAll(serviceWorker, 'keypoints'), 'expired row kept: last purge was under a day ago').toHaveLength(1);
 
@@ -141,13 +128,11 @@ test('the screenshot limit counts stored screenshots, not a separate counter', a
   await captureScreenshot(page);
   await expect(screenshots(page)).toHaveCount(1);
 
-  // 4.0.5 kept a localStorage counter that could drift; it must be ignored now.
   const [{ contentId }] = await readAll(serviceWorker, 'screenshots');
   await page.evaluate((id) => localStorage.setItem(`${id}_screenshotCount`, '999'), contentId as string);
   await captureScreenshot(page);
   await expect(screenshots(page)).toHaveCount(2);
 
-  // Capture until the plan's cap stops it.
   const limitToast = toasts(page).filter({ hasText: /limit/i });
   for (let i = 0; i < 300 && (await limitToast.count()) === 0; i++) {
     const before = await screenshots(page).count();
@@ -174,8 +159,6 @@ test('a data-URL screenshot still shows and exports next to new ones', async ({ 
   await expect(screenshots(page)).toHaveCount(1);
   const contentId = await contentIdOf(serviceWorker);
 
-  // A screenshot whose data URL migration could not turn into a Blob keeps it
-  // in `url`, with no blob or size: readers must still accept that form.
   const legacyDataUrl = await makeJpegDataUrl(page);
   await addRows(serviceWorker, 'screenshots', [
     { ...syncFields(contentId, Date.now()), clientId: 'url-only', url: legacyDataUrl, blobEvicted: false, videoTimestamp: 0.5 },
@@ -194,7 +177,6 @@ test('a data-URL screenshot still shows and exports next to new ones', async ({ 
   ]);
   const pdf = readFileSync(await download.path());
   expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
-  // Screenshots are embedded as JPEG (DCTDecode); the logos are PNG, so they don't count here.
   const jpegImages = pdf.toString('latin1').match(/\/Filter\s*\/DCTDecode/g) ?? [];
   expect(jpegImages, 'both screenshots embedded in the PDF').toHaveLength(2);
   await expect(toasts(page).filter({ hasText: 'PDF downloaded.' })).toHaveCount(1);

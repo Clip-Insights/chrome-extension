@@ -13,12 +13,6 @@ import {
 } from './db';
 import { exclusive } from './lock';
 
-/**
- * The panel opened a content item. Record the visit (it drives eviction), then,
- * when the account syncs, fetch the content's current server state, merge it
- * by last-write-wins, and download screenshot images this device lacks.
- */
-
 const IMAGE_CONCURRENCY = 3;
 
 async function downloadImages(
@@ -45,7 +39,6 @@ async function downloadImages(
 export async function openContent(ref: ContentRef): Promise<OpenContentResult> {
   const now = Date.now();
   const [state, access] = await Promise.all([readSyncState(), getAccess(ref)]);
-  // Never opened here, or evicted: the server may hold items this device lacks.
   const evicted = access?.evicted ?? true;
   await putAccess({ platform: ref.platform, contentId: ref.contentId, lastOpenedAt: now, evicted });
   if ((state.mode !== 'enabled' && state.mode !== 'read_only') || now < state.retryAt) return { changed: false };

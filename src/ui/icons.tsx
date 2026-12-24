@@ -1,15 +1,5 @@
-/**
- * Inline SVG icon set. Clean single-weight line icons on a 24x24 grid that
- * inherit `currentColor`, so every icon takes its button's text color and
- * recolors with it on hover (e.g. ink -> accent) instead of being a fixed hue.
- * Pure presentational components.
- */
 import type { JSX, ReactNode, SVGProps } from 'react';
 
-/**
- * Shared base for the stroke icons: 24x24 grid, currentColor strokes, rounded
- * caps and joins. Size defaults to 18px and is overridden per-icon or by CSS.
- */
 function Line({
   children,
   size = 18,
@@ -175,15 +165,6 @@ export function BoltIcon(): JSX.Element {
   );
 }
 
-export function EditIcon(): JSX.Element {
-  return (
-    <Line size={11} strokeWidth={2}>
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </Line>
-  );
-}
-
 export function MoreIcon(): JSX.Element {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -249,7 +230,6 @@ export function LogoutIcon(): JSX.Element {
   );
 }
 
-/** Official multicolor Google "G" mark for the sign-in button. */
 export function GoogleGIcon({ size = 18 }: { size?: number }): JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">

@@ -154,7 +154,6 @@ describe('getPlanInfo capability matrix (guest, Free, paid with sync disabled, d
     expect(disabledInfo.limits.daily_summaries).toBe(100);
     expect(disabledInfo.limits.cloud_sync).toBe(false);
 
-    // Contrast: same paid plan when cloud_sync is true.
     invalidatePlanInfo();
     vi.mocked(fetchMyPlan).mockResolvedValue(
       makeMyPlan({

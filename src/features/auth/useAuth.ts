@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type AuthStatus, checkAuthStatus, googleLogin as sessionGoogleLogin, login as sessionLogin, logout as sessionLogout, type LoginResult } from '@/core/auth/session';
 
-export interface UseAuth {
+interface UseAuth {
   status: AuthStatus | 'unknown';
   login: (email: string, password: string) => Promise<LoginResult>;
   googleLogin: () => Promise<LoginResult>;

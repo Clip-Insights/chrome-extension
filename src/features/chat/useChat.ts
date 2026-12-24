@@ -13,10 +13,9 @@ const TRANSCRIPT_UNAVAILABLE_MESSAGE =
 const SIGNUP_MESSAGE = 'Chat is free with an account. Sign up to start asking questions.';
 
 const CHAT_MEMORY_ENABLED = true;
-// Carry the last 3 prior messages as conversation history (matches the backend window).
 const CHAT_MEMORY_WINDOW_SIZE = 3;
 
-export type ChatMessageStatus = 'streaming' | 'complete' | 'error' | 'interrupted';
+type ChatMessageStatus = 'streaming' | 'complete' | 'error' | 'interrupted';
 
 export interface UiMessage {
   role: 'user' | 'bot';
@@ -43,7 +42,7 @@ export function buildHistory(messages: UiMessage[]): ChatMessage[] {
     .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }));
 }
 
-export function appendBotToken(messages: UiMessage[], token: string): UiMessage[] {
+function appendBotToken(messages: UiMessage[], token: string): UiMessage[] {
   const next = [...messages];
   const last = next[next.length - 1];
   if (last && last.role === 'bot' && last.status !== 'error' && last.status !== 'interrupted') {
@@ -52,7 +51,7 @@ export function appendBotToken(messages: UiMessage[], token: string): UiMessage[
   return next;
 }
 
-export function completeBotMessage(messages: UiMessage[]): UiMessage[] {
+function completeBotMessage(messages: UiMessage[]): UiMessage[] {
   const next = [...messages];
   const last = next[next.length - 1];
   if (last && last.role === 'bot' && last.status !== 'error' && last.status !== 'interrupted') {
@@ -61,12 +60,10 @@ export function completeBotMessage(messages: UiMessage[]): UiMessage[] {
   return next;
 }
 
-export function failBotMessage(messages: UiMessage[], errorMessage: string): UiMessage[] {
+function failBotMessage(messages: UiMessage[], errorMessage: string): UiMessage[] {
   const next = [...messages];
   const last = next[next.length - 1];
   if (last && last.role === 'bot') {
-    // Never append error text into the answer body: preserve any partial tokens
-    // separately under an interrupted state, or mark an empty bubble as an error.
     next[next.length - 1] = {
       ...last,
       status: last.content.length > 0 ? 'interrupted' : 'error',
@@ -135,8 +132,6 @@ export function useChat(): UseChat {
         return;
       }
 
-      // Oversized questions are trimmed to the plan limit (the backend does the
-      // same), and the user is told instead of being blocked with an error.
       const { limits } = await getPlanInfo();
       if (limits.max_chat_query_chars > 0 && query.length > limits.max_chat_query_chars) {
         query = query.slice(0, limits.max_chat_query_chars);
@@ -148,8 +143,6 @@ export function useChat(): UseChat {
       setSending(true);
       try {
         const sliced = await getSlicedTranscript(adapter, ctx);
-        // Guard: never spend a chat credit or POST a non-transcript (e.g.
-        // "No captions available") to the backend. Tell the user instead.
         if (!sliced.available) {
           setContextText('No transcript available');
           setContextState('error');
@@ -181,7 +174,6 @@ export function useChat(): UseChat {
           },
           token,
         );
-        // Reconcile usage from the server on both completion and interruption.
         invalidatePlanInfo();
         void refreshRemaining();
       } catch (error) {

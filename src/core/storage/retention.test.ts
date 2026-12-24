@@ -8,7 +8,6 @@ import { createFakeIndexedDb } from './testing/fakeIndexedDb';
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
 
-/** IndexedDB array-key order for `[status, createdAt]`, enough to test the range. */
 function inRange(key: [string, number], cutoff: number): boolean {
   const { lower, upper, upperOpen } = purgeRange(cutoff);
   const cmp = (a: [string, number], b: [string, number]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
@@ -57,7 +56,6 @@ describe('isPurgeDue', () => {
   it('is not due within a day of the last purge', () => {
     expect(isPurgeDue(NOW, NOW)).toBe(false);
     expect(isPurgeDue(NOW - DAY + 1, NOW)).toBe(false);
-    // Values written as strings by older code still count.
     expect(isPurgeDue(String(NOW - DAY + 1), NOW)).toBe(false);
   });
 
@@ -106,7 +104,6 @@ describe('purgeOldRecords and purgeIfDue across all four stores', () => {
     const statuses: readonly SyncStatus[] = ['local', 'pending', 'error', 'synced'];
 
     for (const status of statuses) {
-      // Expired records (older than retention window) in every status.
       await putRecord<NoteRecord>(CLIP_STORE.notes, {
         platform: 'youtube',
         contentId: `vid-expired-${status}`,
@@ -160,7 +157,6 @@ describe('purgeOldRecords and purgeIfDue across all four stores', () => {
       });
     }
 
-    // Old unsent delete tombstones (`pending`, `deleted: true`) must ALSO be preserved.
     await putRecord<NoteRecord>(CLIP_STORE.notes, {
       platform: 'youtube',
       contentId: 'vid-tombstone',
@@ -206,7 +202,6 @@ describe('purgeOldRecords and purgeIfDue across all four stores', () => {
       lastAccessedAt: veryOldAt,
     });
 
-    // Boundary local records at exact `cutoff` (fresh, must NOT be deleted).
     await putRecord<NoteRecord>(CLIP_STORE.notes, {
       platform: 'youtube',
       contentId: 'vid-boundary',
@@ -262,7 +257,6 @@ describe('purgeOldRecords and purgeIfDue across all four stores', () => {
     const counts = await purgeOldRecords(RETENTION_MS, NOW);
     expect(counts).toEqual({ notes: 1, screenshots: 1, summaries: 1, keypoints: 1 });
 
-    // Reopen ClipInsightsDB to verify persistence of preserved records and deletions.
     idbEnv.reopen();
 
     const notes = await readAll<NoteRecord>(CLIP_STORE.notes);
@@ -307,7 +301,6 @@ describe('purgeOldRecords and purgeIfDue across all four stores', () => {
     expect(first).toEqual({ notes: 1, screenshots: 1, summaries: 1, keypoints: 1 });
     expect(chromeEnv.localData.get(LAST_PURGE_KEY)).toBe(NOW);
 
-    // Calling again within a day is a no-op.
     expect(await purgeIfDue(NOW + DAY - 1)).toBeNull();
   });
 });

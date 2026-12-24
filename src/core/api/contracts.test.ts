@@ -71,7 +71,6 @@ const plansMeOp = operation('my_plan_and_quota.json', 'plans_me');
 const summaryOp = operation('my_plan_and_quota.json', 'summary_create');
 const chatRefusalOp = operation('my_plan_and_quota.json', 'chat_limit_refusal');
 
-/** Every parser and the operation whose 2xx (or envelope) body it reads. */
 const PARSED: { op: Operation; parse: (body: unknown) => unknown }[] = [
   { op: loginOp, parse: parseLoginResponse },
   { op: profileOp, parse: parseUserProfile },
@@ -80,7 +79,6 @@ const PARSED: { op: Operation; parse: (body: unknown) => unknown }[] = [
   { op: chatRefusalOp, parse: parseLimitRefusal },
 ];
 
-/** Samples a tolerant parser must accept: the success body, null states, extra fields, variants. */
 function acceptedSamples(op: Operation): [string, Sample][] {
   const samples: [string, Sample][] = [
     ['success', op.success],
@@ -88,7 +86,6 @@ function acceptedSamples(op: Operation): [string, Sample][] {
     ['extra_field', op.extra_field],
     ...Object.entries(op.variants ?? {}),
   ];
-  // A 4xx `null` sample (a rejected null input) is an error, not a body to parse.
   return samples.filter(([, s]) => op.response_kind === 'error_envelope' || (s.status >= 200 && s.status < 300));
 }
 

@@ -41,7 +41,7 @@ describe('getTranscript (cache)', () => {
     const failing = vi.fn().mockResolvedValue(fail);
     const first = await getTranscript(adapterWith(failing), ctx);
     expect(first.success).toBe(false);
-    expect(failing).toHaveBeenCalledTimes(2); // initial + one retry
+    expect(failing).toHaveBeenCalledTimes(2);
 
     const recovering = vi.fn().mockResolvedValue(ok);
     const second = await getTranscript(adapterWith(recovering), ctx);

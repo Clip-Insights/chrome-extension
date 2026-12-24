@@ -5,7 +5,6 @@ import { LoginIcon, SettingsIcon } from '@/ui/icons';
 
 interface HeaderProps {
   authStatus: AuthStatus | 'unknown';
-  /** Opens login (logged out) or the settings view (logged in). */
   onAuthClick: () => void;
 }
 
