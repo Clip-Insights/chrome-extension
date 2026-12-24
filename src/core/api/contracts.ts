@@ -15,6 +15,8 @@ export type UsageCounter = Schemas['UsageCounter'];
 export type MyPlanResponse = Schemas['MyPlanResponse'];
 export type UserProfile = Schemas['UserProfile'];
 export type TokenPair = Schemas['TokenPair'];
+/** Token budget used to slice long transcripts before sending to the AI. */
+export type TokenLimit = Schemas['TokenLimitResponse'];
 /** Only `token` is read; `msg` is informational and clients must not branch on it. */
 export type LoginTokens = Pick<Schemas['LoginResponse'], 'token'>;
 
@@ -177,6 +179,24 @@ export function parseMyPlanResponse(value: unknown): MyPlanResponse {
   };
 }
 
+/** `GET /api/plans/`. An empty list means pricing is unavailable. */
+export function parsePlanListResponse(value: unknown): PlanLimits[] {
+  const { plans } = object(value, '');
+  if (!Array.isArray(plans)) throw new ContractError('plans', 'an array');
+  return plans.map((plan, i) => parsePlanLimits(plan, `plans[${i}]`));
+}
+
+/**
+ * `GET /api/videos/tokenlimit/`. A budget of 0 accepts no transcript. The slicer
+ * compares against both numbers, so a missing one would send the whole transcript.
+ */
+export function parseTokenLimit(value: unknown): TokenLimit {
+  const body = object(value, '');
+  const charPerToken = count(body.charPerToken, 'charPerToken');
+  if (charPerToken < 1) throw new ContractError('charPerToken', 'at least 1');
+  return { tokens: count(body.tokens, 'tokens'), charPerToken };
+}
+
 /** `GET /api/account/profile/`. The id is a UUID string, never a number. */
 export function parseUserProfile(value: unknown): UserProfile {
   const body = object(value, '');
@@ -187,21 +207,27 @@ export function parseUserProfile(value: unknown): UserProfile {
   };
 }
 
-/** A 200 from `POST /api/account/login/`. */
+function credential(value: unknown, path: string): string {
+  const token = string(value, path);
+  if (!token.trim()) throw new ContractError(path, 'a non-empty token');
+  return token;
+}
+
+/** A 200 from `POST /api/account/login/` or `POST /api/account/google-login/`. */
 export function parseLoginResponse(value: unknown): LoginTokens {
   const body = object(value, '');
   const token = object(body.token, 'token');
-  function credential(key: 'access' | 'refresh'): string {
-    const value = string(token[key], `token.${key}`);
-    if (!value.trim()) throw new ContractError(`token.${key}`, 'a non-empty token');
-    return value;
-  }
   return {
     token: {
-      access: credential('access'),
-      refresh: credential('refresh'),
+      access: credential(token.access, 'token.access'),
+      refresh: credential(token.refresh, 'token.refresh'),
     },
   };
+}
+
+/** A 200 from `POST /api/account/refresh-token/`. */
+export function parseRefreshedToken(value: unknown): Schemas['RefreshedToken'] {
+  return { access: credential(object(value, '').access, 'access') };
 }
 
 /** A 200 from `POST /api/videos/summary/`. */
@@ -244,6 +270,11 @@ function firstString(value: unknown): string | null {
     if (typeof first === 'string' && first.trim()) return first;
   }
   return null;
+}
+
+/** The message to show for a failed `POST /api/account/google-login/`, which answers `{error}`. */
+export function googleLoginErrorMessage(body: unknown): string {
+  return (isObject(body) && firstString(body.error)) || 'Google login failed.';
 }
 
 /**
