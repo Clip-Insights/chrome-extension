@@ -1,34 +1,28 @@
 import { formatResetTime } from '@/core/time';
 import {
+  googleLoginErrorMessage,
   loginErrorMessage,
   parseIsoTimestamp,
   parseLimitRefusal,
   parseLoginResponse,
   parseMyPlanResponse,
-  parseRefreshResponse,
+  parsePlanListResponse,
+  parseRefreshedToken,
   parseSummaryResponse,
+  parseTokenLimit,
   parseUserProfile,
   type LimitRefusal,
   type MyPlanResponse,
   type PlanLimits,
   type SummaryResult,
+  type TokenLimit,
   type TokenPair,
   type UserProfile,
 } from './contracts';
 import { API_URL } from './env';
 import { decodeSseToken, parseSseError, splitSseEvents } from './sse';
 
-export type { MyPlanResponse, PlanLimits, UsageCounter, UserProfile } from './contracts';
-
-export interface TokenLimit {
-  tokens: number;
-  charPerToken: number;
-}
-
-interface GoogleLoginResponse {
-  token: TokenPair;
-  msg?: string;
-}
+export type { MyPlanResponse, PlanLimits, SummaryResult, TokenLimit, TokenPair, UsageCounter, UserProfile } from './contracts';
 
 type LoginOutcome = { ok: true; token: TokenPair } | { ok: false; status: number; message: string };
 
@@ -109,18 +103,18 @@ async function throwForLimitErrors(response: Response): Promise<Response> {
   return response;
 }
 
+/** The caller's transcript budget; the guest plan's without a token. */
 export async function fetchTokenLimit(accessToken?: string | null): Promise<TokenLimit> {
-  const response = await fetch(`${API_URL}/api/textutils/tokenlimit/`, {
-    headers: authHeaders(accessToken),
-  });
-  return response.json() as Promise<TokenLimit>;
+  const url = `${API_URL}/api/textutils/tokenlimit/`;
+  const response = accessToken ? await fetchWithAuth(url, {}, accessToken) : await fetch(url);
+  if (!response.ok) throw new Error('Failed to load the transcript limit');
+  return parseTokenLimit(await response.json());
 }
 
 export async function fetchPlans(): Promise<PlanLimits[]> {
   const response = await fetch(`${API_URL}/api/plans/`);
   if (!response.ok) throw new Error('Failed to load plans');
-  const data = (await response.json()) as { plans: PlanLimits[] };
-  return data.plans;
+  return parsePlanListResponse(await response.json());
 }
 
 export async function fetchMyPlan(accessToken: string): Promise<MyPlanResponse> {
@@ -153,16 +147,22 @@ export async function login(email: string, password: string): Promise<LoginOutco
   return { ok: true, token: parseLoginResponse(await response.json()).token };
 }
 
-export function googleLogin(idToken: string): Promise<{ ok: boolean; data: GoogleLoginResponse }> {
-  return fetch(`${API_URL}/api/account/google-login/`, {
+/** Google sign-in, with the same outcomes as `login`. */
+export async function googleLogin(idToken: string): Promise<LoginOutcome> {
+  const response = await fetch(`${API_URL}/api/account/google-login/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: idToken }),
     credentials: 'include',
-  }).then(async (r) => ({ ok: r.ok, data: (await r.json()) as GoogleLoginResponse }));
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    return { ok: false, status: response.status, message: googleLoginErrorMessage(body) };
+  }
+  return { ok: true, token: parseLoginResponse(await response.json()).token };
 }
 
-const REFRESH_TIMEOUT_MS = 15_000;
+export const REFRESH_TIMEOUT_MS = 15_000;
 
 type RefreshTokenOutcome =
   | { ok: true; access: string; refresh?: string }
@@ -171,33 +171,43 @@ type RefreshTokenOutcome =
       rejected: boolean;
     };
 
-export async function requestAccessTokenRefresh(refresh: string): Promise<RefreshTokenOutcome> {
+export async function requestAccessTokenRefresh(
+  refresh: string,
+  timeoutMs = REFRESH_TIMEOUT_MS,
+): Promise<RefreshTokenOutcome> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS) : null;
-  let response: Response;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller?.abort();
+      reject(new Error('Refresh request timed out'));
+    }, timeoutMs);
+  });
+
   try {
-    response = await fetch(`${API_URL}/api/account/refresh-token/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh }),
-      ...(controller ? { signal: controller.signal } : {}),
-    });
-  } catch {
-    return { ok: false, rejected: false };
-  } finally {
-    if (timer !== null) clearTimeout(timer);
-  }
-  if (!response.ok) {
-    return { ok: false, rejected: response.status === 400 || response.status === 401 || response.status === 403 };
-  }
-  const data: unknown = await response.json().catch(() => null);
-  try {
-    const parsed = parseRefreshResponse(data);
+    const response = await Promise.race([
+      fetch(`${API_URL}/api/account/refresh-token/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh }),
+        ...(controller ? { signal: controller.signal } : {}),
+      }),
+      timeoutPromise,
+    ]);
+    if (!response.ok) {
+      return { ok: false, rejected: response.status === 400 || response.status === 401 || response.status === 403 };
+    }
+    const data: unknown = await Promise.race([response.json(), timeoutPromise]);
+    const parsed = parseRefreshedToken(data);
     return parsed.refresh
       ? { ok: true, access: parsed.access, refresh: parsed.refresh }
       : { ok: true, access: parsed.access };
   } catch {
+    // Network errors, timeouts (headers or stalled body), and unusable 200 bodies
+    // say nothing about the refresh token, so the session is preserved.
     return { ok: false, rejected: false };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
 }
 

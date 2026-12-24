@@ -1,9 +1,10 @@
+import { ContractError } from '@/core/api/contracts';
 import { login as apiLogin, googleLogin as apiGoogleLogin, registerTokenRefresher } from '@/core/api/client';
 import { getGoogleIdToken } from '@/core/auth/googleLogin';
 import { GOOGLE_EXTENSION_CLIENT_ID } from '@/core/api/env';
 import { notifyAuthChanged } from '@/core/sync/messages';
-import { clearTokens, getToken, storeTokenPair } from './tokenStore';
-import { tokenUserId, tryRefresh } from './tokens';
+import { getToken } from './tokenStore';
+import { clearSessionTokens, setSessionTokens, tokenUserId, tryRefresh } from './tokens';
 
 export type { AuthStatus } from './tokens';
 export { checkAuthStatus, getValidAccessToken } from './tokens';
@@ -17,7 +18,7 @@ export async function login(email: string, password: string): Promise<LoginResul
   try {
     const outcome = await apiLogin(email, password);
     if (!outcome.ok) return { ok: false, message: outcome.message };
-    await storeTokenPair({ access: outcome.token.access, refresh: outcome.token.refresh });
+    await setSessionTokens({ access: outcome.token.access, refresh: outcome.token.refresh });
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch {
@@ -31,22 +32,20 @@ export async function googleLogin(): Promise<LoginResult> {
   }
   try {
     const idToken = await getGoogleIdToken(GOOGLE_EXTENSION_CLIENT_ID);
-    const { ok, data } = await apiGoogleLogin(idToken);
-    if (!ok) {
-      const err = (data as { error?: string }).error;
-      return { ok: false, message: err ?? 'Google login failed.' };
-    }
-    await storeTokenPair({ access: data.token.access, refresh: data.token.refresh });
+    const outcome = await apiGoogleLogin(idToken);
+    if (!outcome.ok) return { ok: false, message: outcome.message };
+    await setSessionTokens({ access: outcome.token.access, refresh: outcome.token.refresh });
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch (err) {
-    const msg = err instanceof Error ? err.message.trim() : '';
+    // A contract mismatch is written for developers, not for the user.
+    const msg = err instanceof Error && !(err instanceof ContractError) ? err.message.trim() : '';
     return { ok: false, message: msg || 'Google sign-in failed. Please try again.' };
   }
 }
 
 export async function logout(): Promise<void> {
-  await clearTokens();
+  await clearSessionTokens();
   notifyAuthChanged();
 }
 

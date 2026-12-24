@@ -1,8 +1,8 @@
 import { GOOGLE_LOGIN_MSG, type GoogleLoginRequest } from '@/core/auth/googleLogin';
-import { isAuthRefreshRequest, markServiceWorkerRefreshCoordinator } from '@/core/auth/tokens';
+import { isAuthCoordinatorRequest, markServiceWorkerRefreshCoordinator } from '@/core/auth/tokens';
 import { isNonceRequest } from '@/core/storage/protocol';
 import { isAuthChanged, isOpenContent, isSyncKick } from '@/core/sync/messages';
-import { handleAuthRefreshMessage } from './authRefresh';
+import { handleAuthMessage } from './authRefresh';
 import { handleGoogleLoginMessage } from './googleAuth';
 import { getStorageNonce } from './storageNonce';
 import { openContent } from './sync/content';
@@ -41,8 +41,8 @@ let kickTimer: ReturnType<typeof setTimeout> | undefined;
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
 
-  if (isAuthRefreshRequest(message)) {
-    handleAuthRefreshMessage(message, sender).then(
+  if (isAuthCoordinatorRequest(message)) {
+    handleAuthMessage(message, sender).then(
       (result) => sendResponse(result),
       () => sendResponse({ ok: false }),
     );

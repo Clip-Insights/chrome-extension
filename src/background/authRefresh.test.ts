@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REFRESH_TIMEOUT_MS } from '@/core/api/client';
+import { login, logout } from '@/core/auth/session';
 import {
+  AUTH_CLEAR_TOKENS_MSG,
   AUTH_REFRESH_MSG,
+  AUTH_SET_TOKENS_MSG,
+  isAuthCoordinatorRequest,
   isAuthRefreshRequest,
   markServiceWorkerRefreshCoordinator,
+  performSerializedClearTokens,
   performSerializedRefresh,
+  performSerializedSetTokens,
   tryRefresh,
 } from '@/core/auth/tokens';
 import { clearTokens, getToken, getTokens, storeTokenPair } from '@/core/auth/tokenStore';
 import { createFakeChrome } from '@/core/storage/testing/fakeChrome';
-import { handleAuthRefreshMessage } from './authRefresh';
+import { handleAuthMessage, handleAuthRefreshMessage } from './authRefresh';
 
 const chromeEnv = createFakeChrome();
 const EXT_ID = 'ccgechmifoecebnimnccgahnoklklilj';
@@ -53,8 +60,8 @@ function installTrustedMessageBus() {
   runtime.id = EXT_ID;
   runtime.sendMessage = async (message: unknown) => {
     chromeEnv.sentMessages.push(message);
-    if (isAuthRefreshRequest(message)) {
-      return handleAuthRefreshMessage(message, { id: EXT_ID } as chrome.runtime.MessageSender);
+    if (isAuthCoordinatorRequest(message)) {
+      return handleAuthMessage(message, { id: EXT_ID } as chrome.runtime.MessageSender);
     }
     return undefined;
   };
@@ -233,5 +240,199 @@ describe('service worker auth refresh coordinator', () => {
 
     expect(await performSerializedRefresh(EXPIRED_A)).toBe(true);
     expect(await getTokens()).toEqual({ access: FRESH_A_1, refresh: REFRESH_A_1 });
+  });
+
+  it('rejects foreign senders and malformed login/logout coordinator messages without mutating tokens', async () => {
+    await storeTokenPair({ access: FRESH_A_1, refresh: REFRESH_A_1 });
+
+    expect(
+      await handleAuthMessage(
+        { type: AUTH_SET_TOKENS_MSG, access: ACCESS_B, refresh: REFRESH_B },
+        { id: 'untrusted-extension-id' } as chrome.runtime.MessageSender,
+      ),
+    ).toEqual({ ok: false });
+    expect(
+      await handleAuthMessage(
+        { type: AUTH_CLEAR_TOKENS_MSG },
+        { id: 'untrusted-extension-id' } as chrome.runtime.MessageSender,
+      ),
+    ).toEqual({ ok: false });
+    expect(
+      await handleAuthMessage(
+        { type: AUTH_SET_TOKENS_MSG, access: '   ', refresh: REFRESH_B },
+        { id: EXT_ID } as chrome.runtime.MessageSender,
+      ),
+    ).toEqual({ ok: false });
+
+    expect(await getTokens()).toEqual({ access: FRESH_A_1, refresh: REFRESH_A_1 });
+  });
+
+  it('completes login and logout immediately without deadlocking while a refresh fetch is paused', async () => {
+    await storeTokenPair({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+    vi.stubGlobal('window', {} as Window & typeof globalThis);
+
+    const fetchGate = deferred<Response>();
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      if (String(input).endsWith('/api/account/login/')) {
+        return jsonResponse({ token: { access: ACCESS_B, refresh: REFRESH_B } });
+      }
+      return fetchGate.promise;
+    });
+
+    const refreshInFlight = tryRefresh(EXPIRED_A);
+    await Promise.resolve();
+
+    // Login as B must complete while A's refresh fetch is still pending (no deadlock).
+    expect(await login('b@example.test', 'password')).toEqual({ ok: true, message: 'Signed in' });
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
+
+    // Resolving A's refresh late must not overwrite B.
+    fetchGate.resolve(jsonResponse({ access: FRESH_A_2, refresh: REFRESH_A_2 }));
+    expect(await refreshInFlight).toBe(false);
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
+
+    // Logout must also complete immediately while another refresh fetch is pending.
+    await storeTokenPair({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+    const fetchGate2 = deferred<Response>();
+    vi.stubGlobal('fetch', async () => fetchGate2.promise);
+
+    const refreshInFlight2 = tryRefresh(EXPIRED_A);
+    await Promise.resolve();
+    await logout();
+    expect(await getTokens()).toEqual({ access: null, refresh: null });
+
+    fetchGate2.resolve(jsonResponse({ access: FRESH_A_2, refresh: REFRESH_A_2 }));
+    expect(await refreshInFlight2).toBe(false);
+    expect(await getTokens()).toEqual({ access: null, refresh: null });
+  });
+
+  it('times out a stalled refresh response body and releases the shared coordinator lock', async () => {
+    await storeTokenPair({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+
+    let calls = 0;
+    const bodyReadStarted = deferred<void>();
+    vi.stubGlobal('fetch', async () => {
+      calls += 1;
+      if (calls === 1) {
+        // Headers arrive immediately as 200 OK, but body stalls forever.
+        return {
+          ok: true,
+          status: 200,
+          json: () => {
+            bodyReadStarted.resolve();
+            return new Promise<never>(() => undefined);
+          },
+        } as unknown as Response;
+      }
+      return jsonResponse({ access: FRESH_A_1, refresh: REFRESH_A_2 });
+    });
+
+    const stalledRefresh = performSerializedRefresh(EXPIRED_A);
+    await bodyReadStarted.promise;
+    await vi.advanceTimersByTimeAsync(REFRESH_TIMEOUT_MS + 10);
+    expect(await stalledRefresh).toBe(false);
+    expect(await getTokens()).toEqual({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+
+    // Shared lock must have been released so the next refresh succeeds immediately.
+    expect(await performSerializedRefresh(EXPIRED_A)).toBe(true);
+    expect(await getTokens()).toEqual({ access: FRESH_A_1, refresh: REFRESH_A_2 });
+  });
+});
+
+describe('deterministic real-crypto races after refresh re-read (M1)', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.spyOn(Date, 'now').mockReturnValue(NOW_SEC * 1000);
+    chromeEnv.reset();
+    markServiceWorkerRefreshCoordinator(false);
+    installTrustedMessageBus();
+    vi.stubGlobal('chrome', chromeEnv.chrome);
+    vi.stubGlobal('window', {} as Window & typeof globalThis);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    markServiceWorkerRefreshCoordinator(false);
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * Intercepts the exact post-fetch re-read inside `performSerializedRefresh`
+   * (2nd `chrome.storage.local.get` call) while using real WebCrypto PBKDF2 + AES-GCM
+   * encryption/decryption, and triggers `concurrentAction` deterministically right
+   * as the re-read finishes (before refresh's crypto/persistence completes).
+   */
+  async function runRaceAfterReRead(
+    refreshResponse: Response,
+    concurrentAction: () => Promise<unknown>,
+  ) {
+    await performSerializedSetTokens({ access: EXPIRED_A, refresh: REFRESH_A_1 });
+
+    const originalGet = chromeEnv.chrome.storage.local.get.bind(chromeEnv.chrome.storage.local);
+    let getCount = 0;
+    let concurrentPromise: Promise<unknown> | null = null;
+    vi.spyOn(chromeEnv.chrome.storage.local, 'get').mockImplementation(async (keys) => {
+      getCount += 1;
+      const result = await originalGet(keys);
+      if (getCount === 2 && !concurrentPromise) {
+        concurrentPromise = concurrentAction();
+      }
+      return result;
+    });
+
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      if (String(input).endsWith('/api/account/login/')) {
+        return jsonResponse({ token: { access: ACCESS_B, refresh: REFRESH_B } });
+      }
+      return refreshResponse;
+    });
+
+    const refreshResult = await tryRefresh(EXPIRED_A);
+    expect(concurrentPromise).not.toBeNull();
+    await concurrentPromise;
+    return refreshResult;
+  }
+
+  it('case 1: B login after re-read + rotated A response must not overwrite B (real crypto)', async () => {
+    await runRaceAfterReRead(
+      jsonResponse({ access: FRESH_A_2, refresh: REFRESH_A_2 }),
+      () => login('user-b@example.test', 'synthetic'),
+    );
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
+  });
+
+  it('case 2: B login after re-read + access-only A response must not mix A access with B refresh (real crypto)', async () => {
+    await runRaceAfterReRead(
+      jsonResponse({ access: FRESH_A_2 }),
+      () => login('user-b@example.test', 'synthetic'),
+    );
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
+  });
+
+  it('case 3: logout after re-read must not resurrect A (real crypto)', async () => {
+    await runRaceAfterReRead(
+      jsonResponse({ access: FRESH_A_2, refresh: REFRESH_A_2 }),
+      () => logout(),
+    );
+    expect(await getTokens()).toEqual({ access: null, refresh: null });
+  });
+
+  it('case 4: rejected A after re-read + B login must not clear B (real crypto)', async () => {
+    await runRaceAfterReRead(
+      jsonResponse({ detail: 'Token is blacklisted', code: 'token_not_valid' }, 401),
+      () => login('user-b@example.test', 'synthetic'),
+    );
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
+  });
+
+  it('case 4b: rejected A after re-read + direct coordinator clear/set still preserves B (real crypto)', async () => {
+    await runRaceAfterReRead(
+      jsonResponse({ detail: 'Token is blacklisted', code: 'token_not_valid' }, 401),
+      async () => {
+        await performSerializedClearTokens();
+        await performSerializedSetTokens({ access: ACCESS_B, refresh: REFRESH_B });
+      },
+    );
+    expect(await getTokens()).toEqual({ access: ACCESS_B, refresh: REFRESH_B });
   });
 });

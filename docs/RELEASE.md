@@ -44,7 +44,7 @@ Download `release-candidate-<sha>`. Upload only the ZIP whose SHA-256 matches `a
 Run this on any ZIP before uploading it, including one built outside the workflow:
 
 ```sh
-node scripts/release/release.mjs qualify clip-insights-4.1.0.zip --sha <merged-sha> --out archive.json
+node scripts/release/release.mjs qualify clip-insights-4.1.1.zip --sha <merged-sha> --out archive.json
 node --test scripts/release/release.test.mjs           # offline, no browser or store
 node scripts/release/release.mjs describe              # owners and status
 ```
@@ -62,7 +62,10 @@ Record each rehearsal here with the date, operator, versions involved, actions t
 
 ## Open release risks
 
-- **Previous release.** The store listing showed 4.0.5 on 21 December 2026 while repository source targets 4.1.0. The uploaded archive, its digest and its source SHA were not retained, so the evidence lists this under `open_risks`. The publisher should confirm what is live and record its digest.
+- **Previous release.** The store listing showed 4.0.5 on 21 December 2026 while repository source targets 4.1.1. The uploaded archive, its digest and its source SHA were not retained, so the evidence lists this under `open_risks`. The publisher should confirm what is live and record its digest.
+- **Backend-first publish order & contract re-pin.** Merge and deploy the `Clip-Insights/backend` contract commit on `main` before merging client contract updates here. If the backend PR is squashed or rebased on merge, re-run `node scripts/http-contract.mjs /path/to/backend <final-backend-main-sha> && ./scripts/verify` so `contracts/http/lock.json` pins the real merged backend commit SHA (never fabricate a SHA).
+- **Staged JWT rotation & lost-response re-authentication.** Extension `4.1.1+` serializes login, logout, and token refreshes through the service worker coordinator and atomically persists optional rotated refresh tokens. Before the backend enables `JWT_BLACKLIST_AFTER_ROTATION=True` (stage 3), confirm adoption of `4.1.1+` and accept that a lost refresh response (network drop, timeout, or service worker termination after server rotation+blacklisting) intentionally forces clean re-authentication on the next attempt to preserve single-use replay protection.
+- **GitHub repository security settings & dev-only Dependabot advisories.** Read-only GitHub API inspection confirmed that repository-level **Dependabot security updates**, **Secret scanning**, and **Secret scanning push protection** are disabled on `Clip-Insights/chrome-extension` (requires a repository administrator in GitHub Settings -> Code security and analysis). Two open medium dev-only Dependabot alerts exist in `package-lock.json` (`domutils` #25, `css-what` #23 via `@crxjs/vite-plugin -> node-html-parser -> css-select@5`, build-time only and not bundled at runtime); track their resolution when `@crxjs/vite-plugin` / `node-html-parser` upgrades `css-select` major versions.
 - **Production origin.** `https://clipinsights-159611886407.europe-west1.run.app` is the approved Cloud Run API origin (matching live `app.clipinsights.org` and `main-site`). Confirm whether the published 4.0.5 package uses the same origin before the first release through this path.
 - **Publishing path.** `@anaswaleedtahir` and `@zubayr-ahmad` are the confirmed release approvers, but Chrome Web Store publisher dashboard access and whether staged rollout is available for this item still need confirmation in the Developer Dashboard. Nothing ties a manual dashboard upload to this evidence except the release owner comparing the digest.
 - **Unit tests depend on build settings.** `npm test` without the `VITE_*` values from `scripts/check` fails nine sync tests with `Invalid URL`. `./scripts/verify` sets them.

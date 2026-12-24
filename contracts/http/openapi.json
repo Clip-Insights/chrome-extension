@@ -292,6 +292,48 @@
         ]
       }
     },
+    "/api/plans/": {
+      "get": {
+        "description": "Public plan catalogue: powers the pricing page and guest limit values.",
+        "operationId": "plans_retrieve",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanListResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/billing/catalog/": {
+      "get": {
+        "description": "Purchase metadata for the pricing page: which plans are buyable, their\nannual price, and the Paddle price ids. Plan limits come from /api/plans/.",
+        "operationId": "billing_catalog_retrieve",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingCatalogResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/account/signup/": {
       "post": {
         "description": "201 also when the verification email could not be sent; `msg` says so. 401: a rejected Authorization header.",
@@ -1080,6 +1122,43 @@
           "account"
         ]
       }
+    },
+    "/api/videos/tokenlimit/": {
+      "get": {
+        "description": "401: a rejected Authorization header.",
+        "operationId": "videos_tokenlimit_retrieve",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenLimitResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailError"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "jwtAuth": []
+          },
+          {}
+        ],
+        "tags": [
+          "videos"
+        ]
+      }
     }
   },
   "components": {
@@ -1521,6 +1600,66 @@
         ],
         "type": "object"
       },
+      "PlanListResponse": {
+        "properties": {
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/Plan"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "plans"
+        ],
+        "type": "object"
+      },
+      "BillingCatalogResponse": {
+        "properties": {
+          "catalog": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "catalog"
+        ],
+        "type": "object"
+      },
+      "CatalogEntry": {
+        "properties": {
+          "annual_price_usd": {
+            "format": "double",
+            "type": "number"
+          },
+          "monthly_price_usd": {
+            "format": "double",
+            "type": "number"
+          },
+          "paddle_price_id_annual": {
+            "description": "Empty until the plan is synced to Paddle; checkout is then unavailable.",
+            "type": "string"
+          },
+          "paddle_price_id_monthly": {
+            "description": "Empty until the plan is synced to Paddle; checkout is then unavailable.",
+            "type": "string"
+          },
+          "plan_slug": {
+            "pattern": "^[-a-zA-Z0-9_]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "annual_price_usd",
+          "monthly_price_usd",
+          "paddle_price_id_annual",
+          "paddle_price_id_monthly",
+          "plan_slug"
+        ],
+        "type": "object"
+      },
       "UserRegistrationRequest": {
         "properties": {
           "email": {
@@ -1886,6 +2025,23 @@
           "account_deletion_refused"
         ],
         "type": "string"
+      },
+      "TokenLimitResponse": {
+        "properties": {
+          "charPerToken": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "tokens": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "charPerToken",
+          "tokens"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {

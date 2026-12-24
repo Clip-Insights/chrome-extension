@@ -3,7 +3,20 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiAuthError, ApiLimitError, fetchMyPlan, fetchProfile, fetchSummary, login, registerTokenRefresher, requestAccessTokenRefresh, streamChat } from './client';
+import {
+  ApiAuthError,
+  ApiLimitError,
+  fetchMyPlan,
+  fetchPlans,
+  fetchProfile,
+  fetchSummary,
+  fetchTokenLimit,
+  googleLogin,
+  login,
+  registerTokenRefresher,
+  requestAccessTokenRefresh,
+  streamChat,
+} from './client';
 import {
   ContractError,
   loginErrorMessage,
@@ -11,8 +24,10 @@ import {
   parseLimitRefusal,
   parseLoginResponse,
   parseMyPlanResponse,
-  parseRefreshResponse,
+  parsePlanListResponse,
+  parseRefreshedToken,
   parseSummaryResponse,
+  parseTokenLimit,
   parseUserProfile,
   type MyPlanResponse,
   type RefreshedToken,
@@ -72,15 +87,26 @@ const profileOp = operation('profile.json', 'profile_get');
 const plansMeOp = operation('my_plan_and_quota.json', 'plans_me');
 const summaryOp = operation('my_plan_and_quota.json', 'summary_create');
 const chatRefusalOp = operation('my_plan_and_quota.json', 'chat_limit_refusal');
-const tokenRefreshOp = operation('account.json', 'token_refresh');
 
-const PARSED: { op: Operation; parse: (body: unknown) => unknown }[] = [
+const googleLoginOp = operation('account.json', 'google_login');
+const tokenRefreshOp = operation('account.json', 'token_refresh');
+const plansListOp = operation('public_catalog.json', 'plans_list');
+const tokenLimitOp = operation('token_limit.json', 'token_limit');
+
+/**
+ * Every parser and the operation whose 2xx (or envelope) body it reads. `unread`
+ * names samples that break a field the extension never reads, so they pass.
+ */
+const PARSED: { op: Operation; parse: (body: unknown) => unknown; unread?: string[] }[] = [
   { op: loginOp, parse: parseLoginResponse },
   { op: profileOp, parse: parseUserProfile },
   { op: plansMeOp, parse: parseMyPlanResponse },
   { op: summaryOp, parse: parseSummaryResponse },
   { op: chatRefusalOp, parse: parseLimitRefusal },
-  { op: tokenRefreshOp, parse: parseRefreshResponse },
+  { op: googleLoginOp, parse: parseLoginResponse, unread: ['numeric_msg'] },
+  { op: tokenRefreshOp, parse: parseRefreshedToken },
+  { op: plansListOp, parse: parsePlanListResponse },
+  { op: tokenLimitOp, parse: parseTokenLimit },
 ];
 
 function acceptedSamples(op: Operation): [string, Sample][] {
@@ -127,13 +153,20 @@ describe('contracts/http lock', () => {
 
   it('pins every contract file the parsers replay', () => {
     expect(Object.keys(lock.sha256)).toEqual(
-      expect.arrayContaining(['email_login.json', 'profile.json', 'my_plan_and_quota.json', 'account.json']),
+      expect.arrayContaining([
+        'account.json',
+        'email_login.json',
+        'my_plan_and_quota.json',
+        'profile.json',
+        'public_catalog.json',
+        'token_limit.json',
+      ]),
     );
   });
 });
 
 describe('parsers replay the pinned samples', () => {
-  for (const { op, parse } of PARSED) {
+  for (const { op, parse, unread = [] } of PARSED) {
     describe(op.id, () => {
       for (const [name, sample] of acceptedSamples(op)) {
         it(`accepts ${name}`, () => {
@@ -146,7 +179,14 @@ describe('parsers replay the pinned samples', () => {
         expect(JSON.stringify(parse(op.extra_field.body))).not.toContain('future_field');
       });
 
+      for (const name of unread) {
+        it(`ignores invalid_type.${name}, a field it does not read`, () => {
+          expect(parse(op.invalid_type[name].body)).toEqual(parse(op.success.body));
+        });
+      }
+
       for (const [name, sample] of Object.entries(op.invalid_type)) {
+        if (unread.includes(name)) continue;
         it(`rejects invalid_type.${name} at the violating path`, () => {
           let caught: unknown;
           try {
@@ -223,9 +263,9 @@ describe('typed surfaces', () => {
   });
 
   it('handles optional refresh token in token_refresh for both default and rotated modes', async () => {
-    const defaultReply: RefreshedToken = parseRefreshResponse(tokenRefreshOp.success.body);
+    const defaultReply: RefreshedToken = parseRefreshedToken(tokenRefreshOp.success.body);
     expect(defaultReply).toEqual({ access: '<jwt>' });
-    const rotatedReply: RefreshedToken = parseRefreshResponse(tokenRefreshOp.variants?.rotated.body);
+    const rotatedReply: RefreshedToken = parseRefreshedToken(tokenRefreshOp.variants?.rotated.body);
     expect(rotatedReply).toEqual({ access: '<jwt>', refresh: '<jwt>' });
 
     serve(tokenRefreshOp.success);
@@ -234,6 +274,67 @@ describe('typed surfaces', () => {
     expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: true, access: '<jwt>', refresh: '<jwt>' });
     serve(tokenRefreshOp.error.rotated_token);
     expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: false, rejected: true });
+  });
+});
+
+describe('account requests against the pinned samples', () => {
+  it('returns the Google tokens and refuses a 200 without them', async () => {
+    serve(googleLoginOp.success);
+    expect(await googleLogin('google-id-token')).toEqual({ ok: true, token: { access: '<jwt>', refresh: '<jwt>' } });
+    serve(googleLoginOp.invalid_type.missing_access);
+    await expect(googleLogin('google-id-token')).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it.each(Object.entries(googleLoginOp.error))('shows the server guidance for Google error %s', async (_name, sample) => {
+    serve(sample);
+    expect(await googleLogin('google-id-token')).toEqual({
+      ok: false,
+      status: sample.status,
+      message: (sample.body as { error: string }).error,
+    });
+  });
+
+  it('falls back when a Google refusal is not readable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { status: 502 })));
+    expect(await googleLogin('google-id-token')).toEqual({ ok: false, status: 502, message: 'Google login failed.' });
+  });
+
+  it('refreshes, and ends the session only when the server refuses the token', async () => {
+    serve(tokenRefreshOp.success);
+    expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: true, access: '<jwt>' });
+    for (const sample of Object.values(tokenRefreshOp.error)) {
+      serve(sample);
+      expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: false, rejected: true });
+    }
+    for (const sample of Object.values(tokenRefreshOp.invalid_type)) {
+      serve(sample);
+      expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: false, rejected: false });
+    }
+  });
+
+  it('reads the catalogue and refuses a malformed one', async () => {
+    serve(plansListOp.success);
+    expect((await fetchPlans()).map((plan) => plan.slug)).toContain('guest');
+    serve(Object.values(plansListOp.invalid_type)[0]);
+    await expect(fetchPlans()).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it('never returns a transcript budget it could not read', async () => {
+    serve(tokenLimitOp.success);
+    expect(await fetchTokenLimit()).toEqual({ tokens: 8000, charPerToken: 3 });
+    serve(tokenLimitOp.error.rejected_token);
+    await expect(fetchTokenLimit('<access-token>')).rejects.toThrow('Failed to load the transcript limit');
+    expect(() => parseTokenLimit({ tokens: 8000, charPerToken: 0 })).toThrow(ContractError);
+  });
+
+  it('refreshes a rejected token and asks for the budget again', async () => {
+    const answers = [tokenLimitOp.error.rejected_token, tokenLimitOp.variants?.pro as Sample];
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const sample = answers.shift() as Sample;
+      return jsonResponse(sample.body, sample.status);
+    }));
+    registerTokenRefresher(async () => '<fresh-token>');
+    expect(await fetchTokenLimit('<access-token>')).toEqual({ tokens: 16000, charPerToken: 3 });
   });
 });
 

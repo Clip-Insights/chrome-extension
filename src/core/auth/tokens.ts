@@ -5,11 +5,28 @@ import { clearTokens, getToken, getTokens, storeTokenPair } from './tokenStore';
 export type AuthStatus = 'logged-in' | 'logged-out';
 
 export const AUTH_REFRESH_MSG = 'clipinsights:auth-refresh' as const;
+export const AUTH_SET_TOKENS_MSG = 'clipinsights:auth-set-tokens' as const;
+export const AUTH_CLEAR_TOKENS_MSG = 'clipinsights:auth-clear-tokens' as const;
 
 export interface AuthRefreshRequest {
   type: typeof AUTH_REFRESH_MSG;
   failedAccessToken?: string;
 }
+
+export interface AuthSetTokensRequest {
+  type: typeof AUTH_SET_TOKENS_MSG;
+  access: string;
+  refresh: string;
+}
+
+export interface AuthClearTokensRequest {
+  type: typeof AUTH_CLEAR_TOKENS_MSG;
+}
+
+export type AuthCoordinatorRequest =
+  | AuthRefreshRequest
+  | AuthSetTokensRequest
+  | AuthClearTokensRequest;
 
 export interface AuthRefreshResponse {
   ok: boolean;
@@ -28,8 +45,34 @@ export function isAuthRefreshRequest(message: unknown): message is AuthRefreshRe
   return true;
 }
 
+export function isAuthSetTokensRequest(message: unknown): message is AuthSetTokensRequest {
+  if (typeof message !== 'object' || message === null) return false;
+  const candidate = message as Record<string, unknown>;
+  return (
+    candidate.type === AUTH_SET_TOKENS_MSG &&
+    typeof candidate.access === 'string' &&
+    candidate.access.trim().length > 0 &&
+    typeof candidate.refresh === 'string' &&
+    candidate.refresh.trim().length > 0
+  );
+}
+
+export function isAuthClearTokensRequest(message: unknown): message is AuthClearTokensRequest {
+  if (typeof message !== 'object' || message === null) return false;
+  return (message as Record<string, unknown>).type === AUTH_CLEAR_TOKENS_MSG;
+}
+
+export function isAuthCoordinatorRequest(message: unknown): message is AuthCoordinatorRequest {
+  return (
+    isAuthRefreshRequest(message) ||
+    isAuthSetTokensRequest(message) ||
+    isAuthClearTokensRequest(message)
+  );
+}
+
 const EXPIRY_BUFFER_MS = 30_000;
 const SW_REFRESH_LOCK_NAME = 'clipinsights:sw-auth-refresh';
+const SW_MUTATION_LOCK_NAME = 'clipinsights:sw-auth-mutation';
 
 function jwtPayload(token: string): Record<string, unknown> | null {
   try {
@@ -54,23 +97,57 @@ export function tokenUserId(token: string | null): string | null {
 }
 
 let isServiceWorkerCoordinator = false;
-let localLockTail: Promise<unknown> = Promise.resolve();
+let localRefreshLockTail: Promise<unknown> = Promise.resolve();
+let localMutationLockTail: Promise<unknown> = Promise.resolve();
+let authMutationEpoch = 0;
 
 export function markServiceWorkerRefreshCoordinator(enabled = true): void {
   isServiceWorkerCoordinator = enabled;
 }
 
-function withCoordinatorLock<T>(fn: () => Promise<T>): Promise<T> {
+function enqueueLock<T>(
+  lockName: string,
+  getTail: () => Promise<unknown>,
+  setTail: (tail: Promise<unknown>) => void,
+  fn: () => Promise<T>,
+): Promise<T> {
   const runInOrder = async (): Promise<T> => {
     const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
     if (typeof locks?.request === 'function') {
-      return locks.request(SW_REFRESH_LOCK_NAME, () => fn()) as Promise<T>;
+      return locks.request(lockName, () => fn()) as Promise<T>;
     }
     return fn();
   };
-  const next = localLockTail.then(runInOrder, runInOrder);
-  localLockTail = next.catch(() => undefined);
+  const next = getTail().then(runInOrder, runInOrder);
+  setTail(next.catch(() => undefined));
   return next;
+}
+
+// Lock ordering invariant (deadlock-free):
+// `withRefreshLock` may acquire `withMutationLock` internally for short local
+// read/encrypt/write sections, never across network I/O. `withMutationLock`
+// never acquires `withRefreshLock`, so login/logout never deadlock or stall
+// behind an in-flight refresh fetch.
+function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  return enqueueLock(
+    SW_REFRESH_LOCK_NAME,
+    () => localRefreshLockTail,
+    (tail) => {
+      localRefreshLockTail = tail;
+    },
+    fn,
+  );
+}
+
+function withMutationLock<T>(fn: () => Promise<T>): Promise<T> {
+  return enqueueLock(
+    SW_MUTATION_LOCK_NAME,
+    () => localMutationLockTail,
+    (tail) => {
+      localMutationLockTail = tail;
+    },
+    fn,
+  );
 }
 
 function hasUsableSameUserAccess(
@@ -92,77 +169,131 @@ function hasUsableSameUserAccess(
 }
 
 /**
- * Single serialized read -> refresh -> atomic-persist critical section.
- * Executed inside the extension service worker (or directly in unit tests).
+ * Serialized atomic token-pair write for login/Google sign-in.
+ * Holds the mutation lock across encryption and chrome.storage.local.set so
+ * refresh re-read + persist cannot overwrite or mix tokens across accounts.
+ */
+export function performSerializedSetTokens(tokens: { access: string; refresh: string }): Promise<boolean> {
+  if (!tokens.access.trim() || !tokens.refresh.trim()) return Promise.resolve(false);
+  return withMutationLock(async (): Promise<boolean> => {
+    authMutationEpoch += 1;
+    await storeTokenPair({ access: tokens.access, refresh: tokens.refresh });
+    return true;
+  });
+}
+
+/**
+ * Serialized atomic token clear for logout.
+ * Holds the mutation lock so an in-flight refresh cannot resurrect a logged-out session.
+ */
+export function performSerializedClearTokens(): Promise<boolean> {
+  return withMutationLock(async (): Promise<boolean> => {
+    authMutationEpoch += 1;
+    await clearTokens();
+    return true;
+  });
+}
+
+/**
+ * Single serialized refresh flight with atomic read/verify/encrypt/persist
+ * sections under the shared mutation lock. Executed inside the extension
+ * service worker (or directly in unit tests).
  */
 export function performSerializedRefresh(failedAccessToken?: string): Promise<boolean> {
-  return withCoordinatorLock(async (): Promise<boolean> => {
+  return withRefreshLock(async (): Promise<boolean> => {
     const failedUserId = tokenUserId(failedAccessToken ?? null);
-    const { access: currentAccess, refresh } = await getTokens();
-    if (!refresh) return false;
 
-    const refreshUserId = tokenUserId(refresh);
-    if (failedUserId && refreshUserId && refreshUserId !== failedUserId) return false;
+    // Phase 1: snapshot current tokens under the mutation lock (no network I/O).
+    type Snapshot =
+      | { action: 'return'; result: boolean; notify?: boolean }
+      | { action: 'refresh'; refresh: string; refreshUserId: string | null; epochBefore: number };
 
-    if (currentAccess) {
-      const currentUserId = tokenUserId(currentAccess);
-      if (failedUserId && currentUserId && currentUserId !== failedUserId) return false;
-      if ((!failedAccessToken || currentAccess !== failedAccessToken) && !isTokenExpired(currentAccess)) {
-        return true;
+    const snapshot = await withMutationLock(async (): Promise<Snapshot> => {
+      const epochBefore = authMutationEpoch;
+      const { access: currentAccess, refresh } = await getTokens();
+      if (!refresh) return { action: 'return', result: false };
+
+      const refreshUserId = tokenUserId(refresh);
+      if (failedUserId && refreshUserId && refreshUserId !== failedUserId) {
+        return { action: 'return', result: false };
       }
-    }
 
-    if (isTokenExpired(refresh)) {
-      const latest = await getTokens();
-      if (latest.refresh === refresh) {
+      if (currentAccess) {
+        const currentUserId = tokenUserId(currentAccess);
+        if (failedUserId && currentUserId && currentUserId !== failedUserId) {
+          return { action: 'return', result: false };
+        }
+        if ((!failedAccessToken || currentAccess !== failedAccessToken) && !isTokenExpired(currentAccess)) {
+          return { action: 'return', result: true };
+        }
+      }
+
+      if (isTokenExpired(refresh)) {
+        authMutationEpoch += 1;
         await clearTokens();
-        notifyAuthChanged();
+        return { action: 'return', result: false, notify: true };
       }
-      return false;
+
+      return { action: 'refresh', refresh, refreshUserId, epochBefore };
+    });
+
+    if (snapshot.action === 'return') {
+      if (snapshot.notify) notifyAuthChanged();
+      return snapshot.result;
     }
 
-    const outcome = await requestAccessTokenRefresh(refresh);
-    const { access: latestAccess, refresh: latestRefresh } = await getTokens();
+    // Phase 2: network refresh with mutation lock released so login/logout never deadlock.
+    const outcome = await requestAccessTokenRefresh(snapshot.refresh);
 
-    if (latestRefresh !== refresh) {
-      const sameUser = Boolean(
-        latestRefresh &&
-          refreshUserId &&
-          tokenUserId(latestRefresh) === refreshUserId,
-      );
+    // Phase 3: re-read, guard, encrypt, and commit atomically under the same mutation lock.
+    let shouldNotify = false;
+    const ok = await withMutationLock(async (): Promise<boolean> => {
+      const { access: latestAccess, refresh: latestRefresh } = await getTokens();
+
+      if (authMutationEpoch !== snapshot.epochBefore || latestRefresh !== snapshot.refresh) {
+        const sameUser = Boolean(
+          latestRefresh &&
+            snapshot.refreshUserId &&
+            tokenUserId(latestRefresh) === snapshot.refreshUserId,
+        );
+        if (
+          sameUser &&
+          latestAccess &&
+          (!failedAccessToken || latestAccess !== failedAccessToken) &&
+          !isTokenExpired(latestAccess)
+        ) {
+          return true;
+        }
+        return false;
+      }
+
+      if (!outcome.ok) {
+        if (outcome.rejected) {
+          authMutationEpoch += 1;
+          await clearTokens();
+          shouldNotify = true;
+        }
+        return false;
+      }
+
+      const nextAccessUser = tokenUserId(outcome.access);
+      const nextRefreshUser = outcome.refresh ? tokenUserId(outcome.refresh) : null;
       if (
-        sameUser &&
-        latestAccess &&
-        (!failedAccessToken || latestAccess !== failedAccessToken) &&
-        !isTokenExpired(latestAccess)
+        snapshot.refreshUserId &&
+        ((nextAccessUser && nextAccessUser !== snapshot.refreshUserId) ||
+          (nextRefreshUser && nextRefreshUser !== snapshot.refreshUserId))
       ) {
-        return true;
+        return false;
       }
-      return false;
-    }
 
-    if (!outcome.ok) {
-      if (outcome.rejected) {
-        await clearTokens();
-        notifyAuthChanged();
-      }
-      return false;
-    }
+      await storeTokenPair(
+        outcome.refresh ? { access: outcome.access, refresh: outcome.refresh } : { access: outcome.access },
+      );
+      return true;
+    });
 
-    const nextAccessUser = tokenUserId(outcome.access);
-    const nextRefreshUser = outcome.refresh ? tokenUserId(outcome.refresh) : null;
-    if (
-      refreshUserId &&
-      ((nextAccessUser && nextAccessUser !== refreshUserId) ||
-        (nextRefreshUser && nextRefreshUser !== refreshUserId))
-    ) {
-      return false;
-    }
-
-    await storeTokenPair(
-      outcome.refresh ? { access: outcome.access, refresh: outcome.refresh } : { access: outcome.access },
-    );
-    return true;
+    if (shouldNotify) notifyAuthChanged();
+    return ok;
   });
 }
 
@@ -197,6 +328,59 @@ async function requestServiceWorkerRefresh(failedAccessToken?: string): Promise<
 
   const { access, refresh } = await getTokens();
   return hasUsableSameUserAccess(access, refresh, failedUserId, failedAccessToken);
+}
+
+export async function setSessionTokens(tokens: { access: string; refresh: string }): Promise<void> {
+  if (shouldDelegateToServiceWorker()) {
+    const request: AuthSetTokensRequest = {
+      type: AUTH_SET_TOKENS_MSG,
+      access: tokens.access,
+      refresh: tokens.refresh,
+    };
+    try {
+      const response: unknown = await chrome.runtime.sendMessage(request);
+      if (
+        typeof response === 'object' &&
+        response !== null &&
+        (response as { ok?: unknown }).ok === true
+      ) {
+        return;
+      }
+      if (
+        typeof response === 'object' &&
+        response !== null &&
+        (response as { ok?: unknown }).ok === false
+      ) {
+        throw new Error('Could not save sign-in session.');
+      }
+    } catch (error) {
+      const stored = await getTokens();
+      if (stored.access === tokens.access && stored.refresh === tokens.refresh) return;
+      if (error instanceof Error && error.message === 'Could not save sign-in session.') throw error;
+    }
+  }
+
+  const ok = await performSerializedSetTokens(tokens);
+  if (!ok) throw new Error('Could not save sign-in session.');
+}
+
+export async function clearSessionTokens(): Promise<void> {
+  if (shouldDelegateToServiceWorker()) {
+    const request: AuthClearTokensRequest = { type: AUTH_CLEAR_TOKENS_MSG };
+    try {
+      const response: unknown = await chrome.runtime.sendMessage(request);
+      if (
+        typeof response === 'object' &&
+        response !== null &&
+        (response as { ok?: unknown }).ok === true
+      ) {
+        return;
+      }
+    } catch {
+      // Service worker restarted mid-flight; fall through to serialized local clear.
+    }
+  }
+  await performSerializedClearTokens();
 }
 
 export async function tryRefresh(failedAccessToken?: string): Promise<boolean> {
