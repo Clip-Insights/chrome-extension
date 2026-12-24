@@ -40,7 +40,7 @@ if (checkout) {
   for (const body of Object.values(files)) {
     for (const { routes, method } of JSON.parse(body).operations) {
       // Links with ids are recorded as sent; `route_template` names the documented path.
-      const path = (routes.route_template ?? routes.canonical).replace(/<(\w+)>/g, "{$1}");
+      const path = (routes.route_template ?? routes.canonical).replace(/<(?:\w+:)?(\w+)>/g, "{$1}");
       const verb = method.toLowerCase();
       const operation = source.paths[path]?.[verb];
       if (!operation) throw new Error("Missing operation " + path);
