@@ -30,6 +30,7 @@ import {
   parseTokenLimit,
   parseUserProfile,
   type MyPlanResponse,
+  type RefreshedToken,
   type UserProfile,
 } from './contracts';
 
@@ -108,7 +109,6 @@ const PARSED: { op: Operation; parse: (body: unknown) => unknown; unread?: strin
   { op: tokenLimitOp, parse: parseTokenLimit },
 ];
 
-/** Samples a tolerant parser must accept: the success body, null states, extra fields, variants. */
 function acceptedSamples(op: Operation): [string, Sample][] {
   const samples: [string, Sample][] = [
     ['success', op.success],
@@ -116,7 +116,6 @@ function acceptedSamples(op: Operation): [string, Sample][] {
     ['extra_field', op.extra_field],
     ...Object.entries(op.variants ?? {}),
   ];
-  // A 4xx `null` sample (a rejected null input) is an error, not a body to parse.
   return samples.filter(([, s]) => op.response_kind === 'error_envelope' || (s.status >= 200 && s.status < 300));
 }
 
@@ -261,6 +260,20 @@ describe('typed surfaces', () => {
 
   it('returns only the tokens from a login', () => {
     expect(parseLoginResponse(loginOp.success.body)).toEqual({ token: { access: '<jwt>', refresh: '<jwt>' } });
+  });
+
+  it('handles optional refresh token in token_refresh for both default and rotated modes', async () => {
+    const defaultReply: RefreshedToken = parseRefreshedToken(tokenRefreshOp.success.body);
+    expect(defaultReply).toEqual({ access: '<jwt>' });
+    const rotatedReply: RefreshedToken = parseRefreshedToken(tokenRefreshOp.variants?.rotated.body);
+    expect(rotatedReply).toEqual({ access: '<jwt>', refresh: '<jwt>' });
+
+    serve(tokenRefreshOp.success);
+    expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: true, access: '<jwt>' });
+    serve(tokenRefreshOp.variants?.rotated as Sample);
+    expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: true, access: '<jwt>', refresh: '<jwt>' });
+    serve(tokenRefreshOp.error.rotated_token);
+    expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: false, rejected: true });
   });
 });
 

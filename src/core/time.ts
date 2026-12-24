@@ -1,7 +1,3 @@
-/**
- * Format a duration in seconds as `HH:MM:SS` / `MM:SS` / `SS`.
- * Hours and minutes are only shown when non-zero; seconds are always shown.
- */
 export function formatHMS(totalSeconds: number): string {
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -16,14 +12,8 @@ export function formatHMS(totalSeconds: number): string {
   return result;
 }
 
-export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Phrase for when a plan limit next resets, in the viewer's local timezone
- * (the backend sends a UTC ISO timestamp; `Date` converts on parse).
- * Relative within 24 hours — "in about 25 minutes" / "in about 3 hours" —
- * otherwise the local date and time: "on Jul 14, 5:30 PM".
- */
 export function formatResetTime(resetsAt: Date, nowMs: number = Date.now()): string {
   const diffMs = resetsAt.getTime() - nowMs;
   if (diffMs <= 0) return 'any moment now';

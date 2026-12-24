@@ -1,4 +1,3 @@
-/** Message type: content script → background for Google OAuth (identity API). */
 export const GOOGLE_LOGIN_MSG = 'ci:google-login' as const;
 
 export interface GoogleLoginRequest {
@@ -10,7 +9,6 @@ export type GoogleLoginResponse =
   | { ok: true; redirectUrl: string }
   | { ok: false; error: string };
 
-/** Parse id_token from chrome.identity.launchWebAuthFlow redirect URL. */
 export function parseIdTokenFromRedirectUrl(redirectUrl: string): string {
   const fragment = redirectUrl.includes('#')
     ? redirectUrl.split('#')[1]
@@ -32,10 +30,6 @@ export function buildGoogleAuthUrl(clientId: string, redirectUri: string, nonce:
   return url.toString();
 }
 
-/**
- * Obtain a Google ID token via the background service worker.
- * chrome.identity is not available in content scripts — only via messaging.
- */
 export async function getGoogleIdToken(clientId: string): Promise<string> {
   const response = (await chrome.runtime.sendMessage({
     type: GOOGLE_LOGIN_MSG,

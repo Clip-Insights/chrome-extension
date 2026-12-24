@@ -1,19 +1,5 @@
 import type { PlatformAdapter, TranscriptResult, TranscriptSegment, VideoContext } from '@/core/platform/types';
 
-/**
- * Fetch a content item's transcript once and reuse it for every feature
- * (copy, summary, key points, chat).
- *
- * Previously each feature called `adapter.getTranscript` independently. The
- * transcript API is intermittent — it occasionally returns an empty/"no
- * captions" response even for captioned videos — so one feature could see a
- * valid transcript (e.g. the Copy button) while another saw none (e.g. Summary),
- * which then sent that error string to the backend. Memoizing the first
- * successful fetch per content guarantees a single source of truth.
- *
- * Failures are intentionally not cached, so a later user action can retry, and a
- * single retry here smooths over the API's transient empty responses.
- */
 const cache = new Map<string, TranscriptSegment[]>();
 
 function isUsable(result: TranscriptResult): result is TranscriptResult & { data: TranscriptSegment[] } {
@@ -41,7 +27,6 @@ export async function getTranscript(adapter: PlatformAdapter, ctx: VideoContext)
   };
 }
 
-/** Test seam: drop memoized transcripts. */
 export function clearTranscriptCache(): void {
   cache.clear();
 }

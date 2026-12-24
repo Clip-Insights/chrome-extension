@@ -51,12 +51,15 @@ Then load the extension once (HMR updates it live afterward):
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. **Load unpacked** → select the `dist/` folder.
 
+Both `npm run dev` and `npm run build:unpacked` embed the non-secret public development key from [scripts/unpacked-dev-identity.mjs](../scripts/unpacked-dev-identity.mjs), giving Chrome the deterministic unpacked extension ID `afdfonkbhihjnemcdjpgeohjhpjginff` (`chrome-extension://afdfonkbhihjnemcdjpgeohjhpjginff`). Non-production backends (`DJANGO_ENV=staging` or `DJANGO_ENV=development` with `CORS_ALLOW_ALL_ORIGINS=False`) allowlist that exact origin for service-worker token refreshes without broadening production CORS. Plain `npm run build` omits `manifest.key` for Chrome Web Store packaging (published store ID `ccgechmifoecebnimnccgahnoklklilj`).
+
 ## Build and verify
 
 ```bash
-npm run build      # tsc --noEmit && vite build  -> dist/ (requires VITE_API_URL and VITE_TOKEN_SECRET)
-npm run typecheck  # types only
-npm run test       # vitest (pure core logic)
+npm run build          # tsc --noEmit && vite build -> dist/ (store package, omits manifest.key)
+npm run build:unpacked # unpacked dev/staging build -> dist/ (embeds public dev key for deterministic ID)
+npm run typecheck      # types only
+npm run test           # vitest (pure core logic)
 npm run test:e2e            # build, then Playwright against real YouTube (see below)
 ./scripts/test-e2e-isolated # build + artifact check + offline Playwright (needs Chrome, zero network)
 ./scripts/verify            # offline verification: fast, test and build groups

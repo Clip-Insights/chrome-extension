@@ -5,8 +5,6 @@ import { SYNC_AUTH_CHANGED } from '@/core/sync/messages';
 import { checkAuthStatus, getValidAccessToken, login } from './session';
 import { getToken, storeToken } from './tokenStore';
 
-// Importing `./session` registers the real token refresher with `@/core/api/client`.
-
 const chromeEnv = createFakeChrome();
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -150,7 +148,6 @@ describe('auth refresh recovery (session + client + tokens)', () => {
   });
 
   it('clears the session and throws ApiAuthError without looping when refresh is rejected (401)', async () => {
-    // Access token is revoked server-side even before its local `exp` lapses.
     await storeToken('access', REVOKED_BUT_UNEXPIRED_ACCESS);
     await storeToken('refresh', VALID_REFRESH);
 
@@ -174,8 +171,6 @@ describe('auth refresh recovery (session + client + tokens)', () => {
 
     expect(profileCalls).toBe(1);
     expect(refreshCalls).toBe(1);
-    // Session must be cleared so the app genuinely returns to sign-in instead of
-    // seeing the revoked access/refresh pair as still logged in.
     expect(await getToken('access')).toBeNull();
     expect(await getToken('refresh')).toBeNull();
     expect(chromeEnv.sentMessages).toContainEqual({ type: SYNC_AUTH_CHANGED });
@@ -287,7 +282,6 @@ describe('auth refresh recovery (session + client + tokens)', () => {
     const p2 = fetchMyPlan(EXPIRED_ACCESS);
     const p3 = fetchSummary('https://example.test/watch?v=2', 'Transcript', EXPIRED_ACCESS);
 
-    // Release the single refresh response after all three initial 401s have queued behind it.
     await vi.waitFor(() => {
       expect(refreshCalls).toBe(1);
     });
@@ -325,19 +319,15 @@ describe('auth refresh recovery (session + client + tokens)', () => {
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    // Both requests start concurrently with the same expired access token.
     const first = fetchProfile(EXPIRED_ACCESS);
     const second = fetchMyPlan(EXPIRED_ACCESS);
 
-    // First finishes its 401 -> refresh -> retry cycle completely before the
-    // second request's initial 401 response arrives over the wire.
     expect(await first).toEqual(SAMPLE_PROFILE);
     expect(refreshCalls).toBe(1);
 
     secondInitial401Gate.resolve(jsonResponse({ detail: 'Expired' }, 401));
     expect(await second).toEqual(SAMPLE_PLAN);
 
-    // Must reuse the freshly stored token instead of hitting /refresh-token/ again.
     expect(refreshCalls).toBe(1);
   });
 
@@ -365,7 +355,6 @@ describe('auth refresh recovery (session + client + tokens)', () => {
       expect(refreshCalls).toBe(1);
     });
 
-    // User B signs in while User A's refresh is still in flight.
     await storeToken('access', userBAccess);
     await storeToken('refresh', userBRefresh);
     chromeEnv.sentMessages.length = 0;
@@ -373,7 +362,6 @@ describe('auth refresh recovery (session + client + tokens)', () => {
     refreshGate.resolve(jsonResponse({ detail: 'Token is invalid or expired' }, 401));
     await expect(userARequest).rejects.toBeInstanceOf(ApiAuthError);
 
-    // User B's tokens must remain untouched and no spurious auth-cleared broadcast is sent.
     expect(await getToken('access')).toBe(userBAccess);
     expect(await getToken('refresh')).toBe(userBRefresh);
     expect(chromeEnv.sentMessages).toEqual([]);
@@ -407,15 +395,12 @@ describe('auth refresh recovery (session + client + tokens)', () => {
       expect(refreshCalls).toBe(1);
     });
 
-    // User B signs in while User A's refresh is still in flight.
     await storeToken('access', userBAccess);
     await storeToken('refresh', userBRefresh);
 
     refreshGate.resolve(jsonResponse({ access: FRESH_ACCESS }));
     await expect(userARequest).rejects.toBeInstanceOf(ApiAuthError);
 
-    // User A's fresh access token must NOT overwrite User B's token, and User A's
-    // request must NOT be retried under User B's credentials.
     expect(await getToken('access')).toBe(userBAccess);
     expect(await getToken('refresh')).toBe(userBRefresh);
     expect(profileCalls).toBe(1);
@@ -443,12 +428,88 @@ describe('auth refresh recovery (session + client + tokens)', () => {
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    // Request was initiated with User A's expired token after User B already signed in.
     await expect(fetchProfile(EXPIRED_ACCESS)).rejects.toBeInstanceOf(ApiAuthError);
 
     expect(refreshCalls).toBe(0);
     expect(seenBearers).toEqual([EXPIRED_ACCESS]);
     expect(await getToken('access')).toBe(userBAccess);
     expect(await getToken('refresh')).toBe(userBRefresh);
+  });
+
+  it('persists a rotated refresh token and sends it on the next refresh', async () => {
+    const rotatedRefresh = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 172_800, jti: 'ref-rotated-1' });
+    const rotatedRefresh2 = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 259_200, jti: 'ref-rotated-2' });
+    const freshAccess2 = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 600, jti: 'acc-fresh-2' });
+    await storeToken('access', EXPIRED_ACCESS);
+    await storeToken('refresh', VALID_REFRESH);
+
+    const seenRefreshTokens: string[] = [];
+    let activeAccess = FRESH_ACCESS;
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/account/refresh-token/')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { refresh?: string };
+        seenRefreshTokens.push(body.refresh ?? '');
+        if (body.refresh === VALID_REFRESH) {
+          return jsonResponse({ access: FRESH_ACCESS, refresh: rotatedRefresh });
+        }
+        if (body.refresh === rotatedRefresh) {
+          activeAccess = freshAccess2;
+          return jsonResponse({ access: freshAccess2, refresh: rotatedRefresh2 });
+        }
+        return jsonResponse({ detail: 'Token is blacklisted', code: 'token_not_valid' }, 401);
+      }
+      if (url.endsWith('/api/account/profile/')) {
+        if (bearerOf(init) === activeAccess) return jsonResponse(SAMPLE_PROFILE);
+        return jsonResponse({ detail: 'Expired' }, 401);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    expect(await fetchProfile(EXPIRED_ACCESS)).toEqual(SAMPLE_PROFILE);
+    expect(await getToken('access')).toBe(FRESH_ACCESS);
+    expect(await getToken('refresh')).toBe(rotatedRefresh);
+
+    activeAccess = freshAccess2;
+    expect(await fetchProfile(FRESH_ACCESS)).toEqual(SAMPLE_PROFILE);
+    expect(seenRefreshTokens).toEqual([VALID_REFRESH, rotatedRefresh]);
+    expect(await getToken('access')).toBe(freshAccess2);
+    expect(await getToken('refresh')).toBe(rotatedRefresh2);
+  });
+
+  it('recovers when another context rotates the same user refresh token while a refresh is in flight', async () => {
+    const rotatedRefresh = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 172_800, jti: 'ref-other-ctx' });
+    await storeToken('access', EXPIRED_ACCESS);
+    await storeToken('refresh', VALID_REFRESH);
+
+    const refreshGate = deferred<Response>();
+    let refreshCalls = 0;
+
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/account/refresh-token/')) {
+        refreshCalls += 1;
+        return refreshGate.promise;
+      }
+      if (url.endsWith('/api/account/profile/')) {
+        if (bearerOf(init) === FRESH_ACCESS) return jsonResponse(SAMPLE_PROFILE);
+        return jsonResponse({ detail: 'Expired' }, 401);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const profilePromise = fetchProfile(EXPIRED_ACCESS);
+    await vi.waitFor(() => {
+      expect(refreshCalls).toBe(1);
+    });
+
+    await storeToken('access', FRESH_ACCESS);
+    await storeToken('refresh', rotatedRefresh);
+
+    refreshGate.resolve(jsonResponse({ detail: 'Token is blacklisted', code: 'token_not_valid' }, 401));
+
+    expect(await profilePromise).toEqual(SAMPLE_PROFILE);
+    expect(await getToken('access')).toBe(FRESH_ACCESS);
+    expect(await getToken('refresh')).toBe(rotatedRefresh);
   });
 });

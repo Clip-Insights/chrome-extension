@@ -1,9 +1,3 @@
-/**
- * CRXJS HMRPort.send calls port.postMessage without the try/catch that the
- * ping interval already has. After an extension reload, orphaned content
- * scripts hit "Extension context invalidated" and Vite's error overlay fires.
- * Apply the same guard so send reloads the page instead of throwing.
- */
 const UNGUARDED =
   /send = \(data\) => \{\n(\s*)if \(this\.port\)\n\s*this\.port\.postMessage\(\{ data \}\);/;
 

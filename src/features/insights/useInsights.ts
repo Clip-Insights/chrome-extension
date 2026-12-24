@@ -19,11 +19,8 @@ export interface UseInsights {
   contextText: string;
   contextState: ContextState;
   remaining: number;
-  /** Generate (or display cached) summary + key points. Safe to call repeatedly. */
   generate: () => Promise<void>;
-  /** Discard the cached result and generate fresh (the old one may be poor). */
   regenerate: () => Promise<void>;
-  /** Delete the cached summary + key points and return to the idle state. */
   clear: () => Promise<void>;
   reset: () => void;
 }
@@ -35,14 +32,6 @@ function deriveContext(summaryText: string): string {
   return match ? `Context up to ${match[1]} min` : 'Full video context';
 }
 
-/**
- * Summary and Key Points are produced by a single backend call and cached
- * together in IndexedDB; this hook backs both views (ARCHITECTURE.md#transcript-and-ai-requests).
- * Limits are enforced by the backend; remaining counts come from the plan API.
- * Generation is explicit: views show a Generate button and call `generate()`
- * only on the user's click (never automatically), plus `regenerate`/`clear`
- * to replace or drop a cached result.
- */
 export function useInsights(): UseInsights {
   const { adapter, ctx } = usePlatform();
   const { show } = useToast();
@@ -71,16 +60,13 @@ export function useInsights(): UseInsights {
   }, [ctx.contentId]);
 
   useEffect(() => {
-    // A storage failure is already reported by the timeline; just log it here.
     const load = () => loadFromDb().catch((error: unknown) => console.error('Failed to load saved insights', error));
     void load();
-    // A summary made on another device arrives through the server refresh.
     return onRemoteChange((contentId) => {
       if (contentId === ctx.contentId) void load();
     });
   }, [loadFromDb, ctx.contentId]);
 
-  /** The network generation flow (no cache checks — callers decide). */
   const runGeneration = useCallback(async () => {
     const token = await getValidAccessToken();
     if (!token) {
@@ -160,8 +146,6 @@ export function useInsights(): UseInsights {
 
   const generate = useCallback(async () => {
     if (status === 'ready' || status === 'loading') return;
-    // Re-check the cache to avoid a network call (and quota spend) if the initial
-    // load effect hasn't resolved yet.
     if (await loadFromDb()) return;
     await runGeneration();
   }, [status, loadFromDb, runGeneration]);

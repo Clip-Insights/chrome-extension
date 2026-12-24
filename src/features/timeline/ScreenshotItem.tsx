@@ -3,8 +3,6 @@ import type { ScreenshotRecord } from '@/core/types';
 import { formatHMS } from '@/core/time';
 import { CloseIcon } from '@/ui/icons';
 
-/** Image source for a screenshot: an object URL for Blob records (revoked on
- * unmount), or the legacy data URL for records saved by older versions. */
 function useScreenshotSrc(screenshot: ScreenshotRecord): string | undefined {
   const { blob, url } = screenshot;
   const [objectUrl, setObjectUrl] = useState<string>();
@@ -21,7 +19,6 @@ interface ScreenshotItemProps {
   screenshot: ScreenshotRecord;
   onDelete: (id: number) => Promise<void>;
   onSeek: (seconds: number) => void;
-  /** Fired when the image finishes decoding (used to keep new items scrolled into view). */
   onImageLoad?: () => void;
 }
 
@@ -41,8 +38,6 @@ export function ScreenshotItem({ screenshot, onDelete, onSeek, onImageLoad }: Sc
       <img
         className="clipinsights__screenshot"
         src={src}
-        // Known dimensions reserve the image's height before it decodes, so
-        // off-screen images can lazy-load and the list doesn't jump.
         width={screenshot.width}
         height={screenshot.height}
         loading="lazy"

@@ -126,7 +126,6 @@ describe('sync state persistence and capability-driven storage operations matrix
       syncStatus: expectedNewStatus,
     });
 
-    // Deleting a local record removes it immediately; deleting a pending record tombstones it.
     await deleteNote(created.id as number);
     idbEnv.reopen();
     const afterDelete = await readAllNotes();
@@ -156,7 +155,6 @@ describe('sync state persistence and capability-driven storage operations matrix
       ),
     );
 
-    // Editing a retained synced note marks it pending locally (preserved, never wiped).
     await updateNoteText(retainedId, 'edited retained note');
     idbEnv.reopen();
     expect((await readAllNotes())[0]).toMatchObject({
@@ -166,7 +164,6 @@ describe('sync state persistence and capability-driven storage operations matrix
       deleted: false,
     });
 
-    // Deleting a retained synced/pending note creates a tombstone so the delete propagates while read_only.
     await deleteNote(retainedId);
     idbEnv.reopen();
     expect((await readAllNotes())[0]).toMatchObject({

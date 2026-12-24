@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type AuthStatus, checkAuthStatus, googleLogin as sessionGoogleLogin, login as sessionLogin, logout as sessionLogout, type LoginResult } from '@/core/auth/session';
 
-export interface UseAuth {
+interface UseAuth {
   status: AuthStatus | 'unknown';
   login: (email: string, password: string) => Promise<LoginResult>;
   googleLogin: () => Promise<LoginResult>;
-  logout: () => void;
+  logout: () => Promise<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -35,10 +35,16 @@ export function useAuth(): UseAuth {
     return result;
   }, [refresh]);
 
-  const logout = useCallback(() => {
-    setStatus('logged-out');
-    void sessionLogout();
-  }, []);
+  const logout = useCallback(async () => {
+    try {
+      await sessionLogout();
+      setStatus('logged-out');
+      return true;
+    } catch {
+      await refresh();
+      return false;
+    }
+  }, [refresh]);
 
   return { status, login, googleLogin, logout, refresh };
 }

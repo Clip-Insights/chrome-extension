@@ -6,11 +6,6 @@ import { test as base, chromium, type BrowserContext, type Page, type Worker } f
 
 const EXTENSION_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 
-/**
- * Chrome flags for every test profile. A sync run against a backend on this
- * machine (E2E_SYNC_API) needs Local Network Access checks off: they block a
- * public page (youtube.com, where the panel runs) from calling 127.0.0.1.
- */
 export function chromeArgs(): string[] {
   const args = ['--enable-unsafe-extension-debugging', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
   if (process.env.E2E_SYNC_API) args.push('--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights');
@@ -20,24 +15,11 @@ export function chromeArgs(): string[] {
 interface Fixtures {
   context: BrowserContext;
   extensionId: string;
-  /** The extension's service worker, which can open ClipInsightsDB directly. */
   serviceWorker: Worker;
   page: Page;
-  /** Extension-related console errors and uncaught page errors seen during the test. */
   extensionErrors: string[];
 }
 
-/**
- * Each test gets a fresh, throwaway Chrome profile with the built extension
- * loaded, so IndexedDB and localStorage start empty.
- *
- * Two Chrome details shape this:
- * - Playwright passes `--disable-extensions` by default; it is removed here.
- * - Branded Chrome ignores `--load-extension` (since Chrome 137), so the
- *   extension is loaded with the DevTools command `Extensions.loadUnpacked`,
- *   which requires `--enable-unsafe-extension-debugging` and the pipe
- *   connection Playwright uses.
- */
 export const test = base.extend<Fixtures>({
   context: async ({}, use, testInfo) => {
     const profile = mkdtempSync(path.join(tmpdir(), 'clipinsights-e2e-'));
@@ -50,8 +32,6 @@ export const test = base.extend<Fixtures>({
       args: chromeArgs(),
     });
     await use(context);
-    // Self-launched contexts aren't covered by Playwright's automatic failure
-    // screenshots, so take one here for debugging.
     if (testInfo.status !== testInfo.expectedStatus) {
       await context
         .pages()[0]
@@ -72,7 +52,6 @@ export const test = base.extend<Fixtures>({
 
   serviceWorker: async ({ context, extensionId }, use) => {
     const ours = (w: Worker) => w.url().startsWith(`chrome-extension://${extensionId}/`);
-    // Poll as well as listen: the worker may register between the two.
     const deadline = Date.now() + 15_000;
     let worker = context.serviceWorkers().find(ours);
     while (!worker && Date.now() < deadline) {
@@ -89,7 +68,6 @@ export const test = base.extend<Fixtures>({
   },
 
   page: async ({ context, extensionId, extensionErrors }, use) => {
-    // Depend on extensionId so the extension is loaded before any navigation.
     void extensionId;
     const page = context.pages()[0] ?? (await context.newPage());
     page.on('pageerror', (e) => extensionErrors.push(`pageerror: ${e.message}`));

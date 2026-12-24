@@ -4,19 +4,13 @@ import type { PlatformAdapter, TranscriptSegment, VideoContext } from '@/core/pl
 import { getTranscript } from '@/core/transcript/transcriptCache';
 import { formatHMS } from '@/core/time';
 
-export interface SlicedTranscript {
-  /** Transcript text trimmed to the token budget. */
+interface SlicedTranscript {
   transcript: string;
-  /** Time (s) at which the transcript was cut, or -1 if the whole thing fits. */
   lastTagTime: number;
   available: boolean;
   error?: string;
 }
 
-/**
- * Trim a transcript to a token budget, walking segments and accumulating
- * `ceil(chars / charPerToken)` tokens until the budget is exhausted (pure).
- */
 export function sliceByTokenBudget(
   segments: TranscriptSegment[],
   { tokens, charPerToken }: TokenLimit,
@@ -40,13 +34,11 @@ export function sliceByTokenBudget(
   return { transcript: transcript.trim(), lastTagTime: sliced ? lastTagTime : -1 };
 }
 
-/** Fetch the transcript via the adapter and slice it to the backend's token budget. */
 export async function getSlicedTranscript(
   adapter: PlatformAdapter,
   ctx: VideoContext,
 ): Promise<SlicedTranscript> {
   try {
-    // The budget is plan-based, so identify the caller when possible.
     const limit = await fetchTokenLimit(await getValidAccessToken());
     const result = await getTranscript(adapter, ctx);
 
@@ -55,8 +47,6 @@ export async function getSlicedTranscript(
     }
 
     const { transcript, lastTagTime } = sliceByTokenBudget(result.data, limit);
-    // An empty slice means there was nothing usable to send to the AI; treat it
-    // as unavailable so we never POST a blank/garbage transcript to the backend.
     if (!transcript.trim()) {
       return { transcript: 'Transcript not available', lastTagTime: -1, available: false, error: 'Empty transcript' };
     }
@@ -71,7 +61,6 @@ export async function getSlicedTranscript(
   }
 }
 
-/** Format full transcript segments as `[HMS] text` lines for clipboard copy. */
 export function formatTranscriptForCopy(segments: TranscriptSegment[]): string {
   return segments.map((s) => `[${formatHMS(s.start)}] ${s.text}`).join('\n').trim();
 }

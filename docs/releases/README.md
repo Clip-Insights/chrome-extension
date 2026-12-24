@@ -4,6 +4,7 @@ Release descriptions are maintained here alongside the extension source. The pac
 
 | Version | Release text |
 | --- | --- |
+| 4.1.1 | [Coordinated auth refresh, rotation readiness, and contract validation](./v4.1.1.md) |
 | 4.1.0 | [Notes sync for paid plans and private note storage](./v4.1.0.md) |
 | 4.0.6 | [Faster panel and lighter screenshot storage](./v4.0.6.md) (not published separately; shipped in 4.1.0) |
 | 4.0.5 | [Study workspace, account links, and branding](./v4.0.5.md) |

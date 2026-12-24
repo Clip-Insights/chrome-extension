@@ -10,11 +10,6 @@ interface LoginViewProps {
   onBack: () => void;
 }
 
-/**
- * Login form following the same action hierarchy as SignupPrompt: one
- * full-width primary action, a full-width alternative (Google), and a quiet
- * ghost link back.
- */
 export function LoginView({ onLogin, onGoogleLogin, onBack }: LoginViewProps) {
   const { show } = useToast();
   const [email, setEmail] = useState('');

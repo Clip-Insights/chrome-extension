@@ -1,19 +1,12 @@
-/**
- * In-memory `chrome.storage.local` + `chrome.runtime` test double for Node Vitest
- * suites. Fires `chrome.storage.onChanged` listeners on `set`, `remove`, and
- * `clear` so cached state (such as `currentSyncMode()`) updates faithfully.
- */
-
 type StorageChangeListener = (
   changes: Record<string, chrome.storage.StorageChange>,
   areaName: string,
 ) => void;
 
-export interface FakeChromeEnv {
+interface FakeChromeEnv {
   readonly chrome: typeof chrome;
   readonly localData: Map<string, unknown>;
   readonly sentMessages: unknown[];
-  /** Clear all stored keys (firing `onChanged` for removed keys) and sent messages. */
   reset(): void;
 }
 

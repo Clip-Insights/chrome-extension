@@ -1,23 +1,17 @@
-/**
- * Normalize the AI backend's key-points payload into a clean `string[]`.
- * The backend may return a real array, a JSON array string, or a Python-style
- * list string (single quotes, escaped chars) — all are handled here. This
- * replaces v3's duplicated `parseList` + `formatKeypoints` parsing.
- */
 export function parseKeypoints(input: unknown): string[] {
   if (input == null) return [];
   if (Array.isArray(input)) return input.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map((p) => p.trim());
 
-  let str = String(input).trim();
-
+  const text = String(input).trim();
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(str);
-    if (Array.isArray(parsed)) return parsed.filter((p) => typeof p === 'string' && p.trim()).map((p: string) => p.trim());
+    parsed = JSON.parse(text);
   } catch {
-    // fall through to manual parsing
+    parsed = null;
   }
+  if (Array.isArray(parsed)) return parseKeypoints(parsed);
 
-  str = str.replace(/^\[|\]$/g, '').trim();
+  const str = text.replace(/^\[|\]$/g, '').trim();
 
   const items: string[] = [];
   let current = '';

@@ -73,7 +73,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
     expect((await readSyncState()).mode).toBe('signed_out');
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    // Local writes succeed as `local` and deletes remove immediately without tombstones.
     const note = await saveNote(REF, 'guest note', 10);
     expect(note.syncStatus).toBe('local');
     await updateNoteText(note.id as number, 'guest edited');
@@ -85,7 +84,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
     await deleteNote(note.id as number);
     expect(await readAll<NoteRecord>(CLIP_STORE.notes)).toEqual([]);
 
-    // Opening content records visit locally but makes zero server calls.
     expect(await openContent(REF)).toEqual({ changed: false });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -117,7 +115,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
 
   it('3. Paid plan with sync disabled (mode: unavailable): drives behavior from sync mode, never uploads/pulls, and preserves local data', async () => {
     await signInAs('user-pro-disabled');
-    // Seed an existing local note before sync status reports `unavailable` for a paid plan.
     const existing = await saveNote(REF, 'kept locally on pro without sync', 25);
     expect(existing.syncStatus).toBe('local');
 
@@ -126,7 +123,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
       const pathname = new URL(String(input)).pathname;
       calledPaths.push(pathname);
       if (pathname === '/api/sync/status/') {
-        // Paid plan slug `'pro'` whose sync capability/mode is disabled (`unavailable`).
         const status: StatusResponse = { mode: 'unavailable', plan: 'pro', read_only_since: null, delete_after: null };
         return jsonResponse(status);
       }
@@ -138,7 +134,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
     expect(await readSyncState()).toMatchObject({ mode: 'unavailable', owner: 'user-pro-disabled', cursor: null });
     expect(calledPaths).toEqual(['/api/sync/status/']);
 
-    // Existing record is NOT queued to `pending` and NOT wiped; new writes stay `local`.
     const second = await saveNote(REF, 'second local note', 30);
     expect(second.syncStatus).toBe('local');
     expect(await openContent(REF)).toEqual({ changed: false });
@@ -154,8 +149,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
 
   it('4. Downgraded account with retained data: permits read/pull/deletes in read_only, forbids uploads, and preserves all live data locally when transitioning to unavailable', async () => {
     await signInAs('user-downgraded');
-    // User was previously on a paid syncing plan (`enabled`) with local synced, pending, and error data
-    // on a recently opened video (so cache eviction does not drop it).
     await updateSyncState({ mode: 'enabled', owner: 'user-downgraded', cursor: 'cur-1' });
     await putAccess({ ...REF, lastOpenedAt: NOW, evicted: false });
 
@@ -242,7 +235,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
       lastAccessedAt: NOW,
     });
 
-    // --- Phase A: 90-day read_only grace period after downgrade (`cloud_sync: false` with retained data) ---
     let serverMode: StatusResponse['mode'] = 'read_only';
     const pushedItems: PushItem[] = [];
     const calledPaths: string[] = [];
@@ -328,7 +320,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
 
     await requestSync(true);
 
-    // State enters read_only with deleteAfter; ONLY the pending delete was pushed (no live edits, no screenshot upload).
     expect(await readSyncState()).toMatchObject({
       mode: 'read_only',
       owner: 'user-downgraded',
@@ -340,11 +331,9 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
     expect(calledPaths).not.toContain('/api/sync/screenshots/upload-url/');
     expect(calledPaths).toContain('/api/sync/changes/');
 
-    // Opening content is permitted in `read_only` (hydrates from `/api/sync/content/`).
     await openContent(REF);
     expect(calledPaths).toContain('/api/sync/content/');
 
-    // New writes during read_only stay local; retained synced/pending/error records are NOT wiped.
     const newLocal = await saveNote(REF, 'new note while read_only', 50);
     expect(newLocal.syncStatus).toBe('local');
 
@@ -355,14 +344,12 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
       [errorNoteId, 'error'],
       [newLocal.id, 'local'],
     ]);
-    // Tombstone that was acknowledged is removed; pending delete id is gone.
     expect(notesAfterReadOnly.some((n) => n.id === pendingDeleteId)).toBe(false);
     expect((await readAll<ScreenshotRecord>(CLIP_STORE.screenshots)).map((s) => [s.id, s.syncStatus])).toEqual([
       [syncedShotId, 'synced'],
       [pendingShotId, 'pending'],
     ]);
 
-    // --- Phase B: Read-only window ends -> server transitions to `unavailable` ---
     serverMode = 'unavailable';
     calledPaths.length = 0;
     await requestSync(true);
@@ -375,7 +362,6 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
     });
     expect(calledPaths).toEqual(['/api/sync/status/']);
 
-    // Reopen storage and verify EVERY live retained record was preserved locally as `local` (zero data wiped!).
     idbEnv.reopen();
     const notesAfterRelease = await readAll<NoteRecord>(CLIP_STORE.notes);
     expect(notesAfterRelease.map((n) => ({ id: n.id, text: n.text, status: n.syncStatus, error: n.syncError }))).toEqual([
@@ -397,14 +383,12 @@ describe('account capability & sync-mode matrix (engine + outbox + openContent +
     });
     expect(await getTimeline(REF)).toHaveLength(6);
 
-    // Once unavailable, openContent does NOT hit the network.
     expect(await openContent(REF)).toEqual({ changed: false });
     expect(calledPaths).toEqual(['/api/sync/status/']);
   });
 
   it('contrast — Paid plan with sync enabled: queues local records, pushes outbox, pulls changes, and hydrates openContent', async () => {
     await signInAs('user-pro-enabled');
-    // Pre-existing local note created before sync turned on.
     const preSyncNote = await saveNote(REF, 'written before upgrade', 5);
     expect(preSyncNote.syncStatus).toBe('local');
 
@@ -591,7 +575,6 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
       const pathname = new URL(String(input)).pathname;
       calledPaths.push(pathname);
       if (pathname === '/api/sync/status/') {
-        // User signs out while status/ is in flight.
         await clearTokens();
         return jsonResponse({ mode: 'enabled', plan: 'pro', read_only_since: null, delete_after: null } satisfies StatusResponse);
       }
@@ -612,7 +595,6 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
     await storeToken('refresh', tokenA);
 
     await updateSyncState({ mode: 'enabled', owner: 'user-A', cursor: 'cur-A' });
-    // Account A has a synced note and a pending delete tombstone queued for push.
     await putDirect<NoteRecord>(CLIP_STORE.notes, {
       ...REF,
       clientId: 'user-a-synced',
@@ -647,7 +629,6 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
       if (pathname === '/api/sync/status/') {
         statusBearers.push(bearer);
         if (bearer === tokenA) {
-          // Account switches to User B while User A's status/ call is in flight.
           await storeToken('access', tokenB);
           await storeToken('refresh', tokenB);
         }
@@ -667,9 +648,6 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
 
     await requestSync(true);
 
-    // User A's run aborted before push/pull; engine immediately re-ran for User B,
-    // dropped Account A's synced copy and tombstone, reset the cursor, and never
-    // sent Account A's tombstone or cursor under Account B's token.
     expect(statusBearers).toEqual([tokenA, tokenB]);
     expect(pushedRequests).toEqual([]);
     expect(changesRequests).toEqual([{ bearer: tokenB, since: null }]);
@@ -682,7 +660,6 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
     await updateSyncState({ mode: 'enabled', owner: 'user-open-race', cursor: 'cur-1' });
     await putAccess({ ...REF, lastOpenedAt: NOW, evicted: false });
 
-    // A previously synced note that was deleted on another device (absent from server content/).
     await putDirect<NoteRecord>(CLIP_STORE.notes, {
       ...REF,
       clientId: 'deleted-elsewhere-synced',
@@ -694,7 +671,6 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
       deleted: false,
       lastAccessedAt: NOW - 10_000,
     });
-    // A pending note currently being pushed by the outbox.
     const pendingNote = await saveNote(REF, 'pushed while openContent ran', 15);
     expect(pendingNote.syncStatus).toBe('pending');
 
@@ -744,7 +720,6 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
         });
       }
       if (pathname === '/api/sync/content/') {
-        // Server has not committed the in-flight push yet and purged the old deleted note.
         resolveContentFetched();
         return jsonResponse({ items: [] });
       }
@@ -757,18 +732,14 @@ describe('sync auth recovery & cross-account protection (background/sync/api + e
     const syncPromise = requestSync(true);
     await pushStarted;
 
-    // While push/ holds the exclusive lock, openContent fetches the pre-push snapshot (`items: []`)
-    // and queues behind the lock.
     const openPromise = openContent(REF);
     await contentFetched;
 
     releasePush();
     const [openResult] = await Promise.all([openPromise, syncPromise]);
 
-    // `changed: true` because the pre-existing deleted-elsewhere synced note was cleaned up...
     expect(openResult).toEqual({ changed: true });
     idbEnv.reopen();
-    // ...while the pending note settled mid-fetch is preserved intact and synced!
     const notes = await readAll<NoteRecord>(CLIP_STORE.notes);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({

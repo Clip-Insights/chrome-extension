@@ -1,16 +1,5 @@
 import { LEGACY_DB_NAME, type LegacyRow, type LegacyStoreName } from './types';
 
-/**
- * Read and delete access to `YouTubeNotesDatabase` in the youtube.com origin,
- * for migration only. Its schema is frozen (docs/adr/0001-indexeddb-schema-compatibility.md):
- * this module never creates, upgrades or changes the version of it.
- */
-
-/**
- * Open the old database if it exists, or resolve null. It is opened without a
- * version, so an existing database is never upgraded; if it does not exist the
- * creation is aborted, so no empty database is left behind.
- */
 export function openLegacyDbIfExists(): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     let creating = false;
@@ -26,7 +15,6 @@ export function openLegacyDbIfExists(): Promise<IDBDatabase | null> {
     };
     request.onerror = (event) => {
       if (!creating) return reject(request.error);
-      // The abort we asked for: there is nothing to migrate.
       event.preventDefault();
       resolve(null);
     };
@@ -43,7 +31,6 @@ function run<T>(db: IDBDatabase, store: LegacyStoreName, mode: IDBTransactionMod
   });
 }
 
-/** Up to `count` rows in key (creation) order, with keys in `range`. */
 export async function readLegacyBatch(
   db: IDBDatabase,
   store: LegacyStoreName,
@@ -54,7 +41,6 @@ export async function readLegacyBatch(
   return rows ?? [];
 }
 
-/** Delete rows by key, all in one transaction. */
 export async function deleteLegacyRows(db: IDBDatabase, store: LegacyStoreName, ids: readonly number[]): Promise<void> {
   await run(db, store, 'readwrite', (s) => {
     for (const id of ids) s.delete(id);

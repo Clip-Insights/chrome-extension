@@ -1,13 +1,5 @@
 import type { components } from '../../../contracts/http/schema';
 
-/**
- * Runtime parsers for the backend HTTP payloads pinned in `contracts/http/`
- * (backend `contracts/http/v1`). Response bodies are untrusted: each parser
- * checks the fields the extension reads and rejects wrong types instead of
- * coercing them, while ignoring fields it does not know so additive backend
- * changes keep working.
- */
-
 type Schemas = components['schemas'];
 
 export type PlanLimits = Schemas['Plan'];
@@ -15,15 +7,12 @@ export type UsageCounter = Schemas['UsageCounter'];
 export type MyPlanResponse = Schemas['MyPlanResponse'];
 export type UserProfile = Schemas['UserProfile'];
 export type TokenPair = Schemas['TokenPair'];
+export type RefreshedToken = Schemas['RefreshedToken'];
 /** Token budget used to slice long transcripts before sending to the AI. */
 export type TokenLimit = Schemas['TokenLimitResponse'];
 /** Only `token` is read; `msg` is informational and clients must not branch on it. */
 export type LoginTokens = Pick<Schemas['LoginResponse'], 'token'>;
 
-/**
- * `POST /api/videos/summary/`. The OpenAPI document does not model this body
- * yet (K2 pending coverage), so the shape follows the `summary_create` samples.
- */
 export interface SummarySuccess {
   success: true;
   message: string;
@@ -40,21 +29,14 @@ export interface SummaryFailure {
 
 export type SummaryResult = SummarySuccess | SummaryFailure;
 
-/**
- * The structured 429 refusal shared by plan limits and throttling (differs by
- * `reason`). Not modeled in the OpenAPI document yet; follows the
- * `chat_limit_refusal` and `summary_create` samples.
- */
 export interface LimitRefusal {
   code: string;
   reason: string;
   message: string;
   cta: string;
-  /** Omitted by the server when waiting does not help (a zero limit, storage, sync). */
   resets_at?: string;
 }
 
-/** A response body that does not match the pinned contract. */
 export class ContractError extends Error {
   constructor(readonly path: string, expected: string) {
     super(`Unexpected server response: ${path || '<root>'} should be ${expected}`);
@@ -106,17 +88,12 @@ function uuid(value: unknown, path: string): string {
   return value;
 }
 
-// An explicit offset is required: the backend renders UTC both as `+00:00`
-// (Python isoformat, plan usage and 429 bodies) and as `Z` (DRF DateTimeField).
-// A naive timestamp would be read in the viewer's local zone, so it is refused.
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
-/** Parse an ISO-8601 timestamp with a `Z` or `±hh:mm` offset; null when it is not one. */
 export function parseIsoTimestamp(value: unknown): Date | null {
   if (typeof value !== 'string' || !ISO_DATETIME.test(value)) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  // Date normalizes February 30 into March. Validate the calendar day before applying the offset.
   const day = value.slice(0, 10);
   return new Date(day).toISOString().startsWith(day) ? date : null;
 }
@@ -131,7 +108,7 @@ function stringArray(value: unknown, path: string): string[] {
   return value.map((item, i) => string(item, `${path}[${i}]`));
 }
 
-export function parsePlanLimits(value: unknown, path = ''): PlanLimits {
+function parsePlanLimits(value: unknown, path = ''): PlanLimits {
   const body = object(value, path);
   const n = (key: string) => count(body[key], at(path, key));
   return {
@@ -152,21 +129,17 @@ export function parsePlanLimits(value: unknown, path = ''): PlanLimits {
   };
 }
 
-export function parseUsageCounter(value: unknown, path = ''): UsageCounter {
+function parseUsageCounter(value: unknown, path = ''): UsageCounter {
   const body = object(value, path);
   const resetsAt = body.resets_at;
   return {
     used: count(body.used, at(path, 'used')),
     limit: count(body.limit, at(path, 'limit')),
-    // The server's own `remaining` is shown as-is rather than recomputed, so
-    // the panel's allowance always matches what the backend will enforce.
     remaining: count(body.remaining, at(path, 'remaining')),
-    // JSON null (not an omitted key) while nothing is counted in the window.
     resets_at: resetsAt === null ? null : isoDatetime(resetsAt, at(path, 'resets_at')),
   };
 }
 
-/** `GET /api/plans/me/`. */
 export function parseMyPlanResponse(value: unknown): MyPlanResponse {
   const body = object(value, '');
   const usage = object(body.usage, 'usage');
@@ -225,9 +198,14 @@ export function parseLoginResponse(value: unknown): LoginTokens {
   };
 }
 
-/** A 200 from `POST /api/account/refresh-token/`. */
-export function parseRefreshedToken(value: unknown): Schemas['RefreshedToken'] {
-  return { access: credential(object(value, '').access, 'access') };
+/** A 200 from `POST /api/account/refresh-token/` (supports optional rotated refresh token). */
+export function parseRefreshedToken(value: unknown): RefreshedToken {
+  const body = object(value, '');
+  const access = credential(body.access, 'access');
+  if (body.refresh === undefined) {
+    return { access };
+  }
+  return { access, refresh: credential(body.refresh, 'refresh') };
 }
 
 /** A 200 from `POST /api/videos/summary/`. */
@@ -241,13 +219,11 @@ export function parseSummaryResponse(value: unknown): SummaryResult {
     message: string(body.message, 'message'),
     youtube_url: string(body.youtube_url, 'youtube_url'),
     summary: string(body.summary, 'summary'),
-    // An empty list when there are no key points, never null.
     keypoints: stringArray(body.keypoints, 'keypoints'),
     slice_time: finiteNumber(body.slice_time, 'slice_time'),
   };
 }
 
-/** A structured 429 body (plan limit or throttling). */
 export function parseLimitRefusal(value: unknown): LimitRefusal {
   const body = object(value, '');
   const refusal: LimitRefusal = {

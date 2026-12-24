@@ -1,12 +1,3 @@
-/*
- * Clip Insights panel styles, scoped to the Shadow DOM (mount.tsx).
- *
- * Design system: the same brand tokens, typeface (Inter) and radius scale as the
- * web app and website, a single compact type scale, and a 4px spacing rhythm. The whole panel is a fixed-height card (--ci-panel-height);
- * every view lays out as a flex column inside it and its own scroll region absorbs
- * overflow, so switching views never changes the panel's height or makes it jump.
- */
-
 :host {
   all: initial;
   display: block;
@@ -20,31 +11,26 @@
 }
 
 #clip-insights-notepad {
-  /* Brand palette: the same values as theme.css in the web app and website.
-   * Keep them in step (web token in brackets). */
-  --ci-accent: #4255ff;        /* [primary] brand blue */
-  --ci-accent-strong: #2d3cc1; /* [primary-hover] */
-  --ci-accent-soft: #e9ecff;   /* [secondary] soft blue highlight */
-  --ci-ink: #202331;           /* [foreground] headings */
-  --ci-text: #202331;          /* [foreground] body text */
-  --ci-muted: #626571;         /* [muted-foreground] secondary text, placeholders */
-  --ci-line: #deded9;          /* [border] dividers, card edges */
-  --ci-input: #deded9;         /* [input] form control borders, same line as buttons */
-  --ci-surface: #fffefa;       /* [card] the panel itself */
-  --ci-canvas: #f6f5f1;        /* [background] insets inside the panel */
-  --ci-subtle: #eeede7;        /* [muted / accent] hover fills */
-  --ci-danger: #c42a2a;        /* [destructive] */
-  --ci-success: #1a7348;       /* [success] */
-  --ci-warning: #8f5600;       /* [warning] */
-  --ci-focus-ring: 0 0 0 3px rgb(66 85 255 / 0.5); /* [ring] at 50%, as on the web */
+  --ci-accent: #4255ff;
+  --ci-accent-strong: #2d3cc1;
+  --ci-accent-soft: #e9ecff;
+  --ci-ink: #202331;
+  --ci-text: #202331;
+  --ci-muted: #626571;
+  --ci-line: #deded9;
+  --ci-input: #deded9;
+  --ci-surface: #fffefa;
+  --ci-canvas: #f6f5f1;
+  --ci-danger: #c42a2a;
+  --ci-success: #1a7348;
+  --ci-warning: #8f5600;
+  --ci-focus-ring: 0 0 0 3px rgb(66 85 255 / 0.5);
 
-  /* Radius scale, as on the web: sm 4, md 6, lg 8 (controls), xl 12 (cards). */
   --ci-radius-sm: 4px;
   --ci-radius-md: 6px;
   --ci-radius-lg: 8px;
   --ci-radius-xl: 12px;
 
-  /* The single source of truth for the panel height. */
   --ci-panel-height: 450px;
 
   position: relative;
@@ -54,7 +40,6 @@
   color: var(--ci-text);
 }
 
-/* Tame UA defaults that still apply inside the shadow root. */
 #clip-insights-notepad h1,
 #clip-insights-notepad h2,
 #clip-insights-notepad h3,
@@ -82,7 +67,6 @@
   overflow: hidden;
 }
 
-/* Each view fills the space under the header so all views share one height. */
 #clipinsights__mainContent,
 #clipinsights__summaryContainer,
 #clipinsights__keypointsContainer,
@@ -95,7 +79,6 @@
   min-height: 0;
 }
 
-/* ----- Header ----- */
 #clipinsights__top-container {
   display: flex;
   align-items: center;
@@ -127,7 +110,6 @@
   display: block;
 }
 
-/* ----- Buttons ----- */
 .clipinsights__button {
   position: relative;
   border: none;
@@ -141,11 +123,6 @@
   cursor: not-allowed;
 }
 
-/* Two single-row action grids of four: top (Snapshot/Summary/Key Points/Chat)
- * and bottom (Download/Upload/Transcript/Clear). Each is a 4-column grid so all
- * four buttons sit on one line without widening the card. Buttons stack the icon
- * over a compact label, which lets the longest label ("Key Points") fit in full
- * on its own line — no ellipsis, no truncation. */
 .clipinsights__button-container,
 #clipinsights__loginBtnContainer {
   display: grid;
@@ -162,7 +139,6 @@
   margin-top: 10px;
 }
 
-/* Kept compact on purpose: every pixel saved here goes to the timeline. */
 .clipinsights__button-container > .clipinsights__button,
 #clipinsights__loginBtnContainer > .clipinsights__button {
   min-width: 0;
@@ -204,7 +180,6 @@
   border-color: var(--ci-accent-soft);
 }
 
-/* Header login/logout button */
 #clipinsights__loginBtn {
   flex-shrink: 0;
   display: flex;
@@ -231,11 +206,8 @@
   height: 14px;
 }
 
-/* ----- Note composer ----- */
 .clipinsights__input-container {
   display: flex;
-  /* The add button stays vertically centered against the input, even when
-   * the textarea grows to its second line. */
   align-items: center;
   gap: 6px;
   margin-bottom: 10px;
@@ -253,7 +225,6 @@
   line-height: 1.4;
   outline: none;
   resize: none;
-  /* Capped at ~2 lines, then scrolls (scrollbar hidden). */
   min-height: 38px;
   max-height: 52px;
   overflow-y: auto;
@@ -297,7 +268,6 @@
   height: 16px;
 }
 
-/* ----- Timeline (notes + screenshots) ----- */
 #clipinsights__screenshotNoteContainer {
   position: relative;
   flex: 1 1 auto;
@@ -349,11 +319,9 @@
   font-size: 13px;
   color: var(--ci-text);
   margin: 0 0 4px;
-  /* Preserve the line breaks the user typed with Shift+Enter. */
   white-space: pre-wrap;
 }
 
-/* Timestamp badge — a button: clicking it seeks the video to that time. */
 .clipinsights__timestamp {
   display: inline-block;
   padding: 0;
@@ -373,7 +341,6 @@
   text-decoration: underline;
 }
 
-/* Screenshot delete button */
 .clipinsights__note-actions {
   position: absolute;
   top: 4px;
@@ -415,15 +382,12 @@
   color: var(--ci-danger);
 }
 
-/* The delete button hugs the screenshot's right edge; right-align its tooltip
- * so it can't be clipped by the panel boundary. */
 .clipinsights__delete-btn .clipinsights__btnTooltip {
   left: auto;
   right: 0;
   transform: none;
 }
 
-/* Note options: three-dots button + Edit/Delete menu */
 .clipinsights__note-menu {
   position: absolute;
   top: 0;
@@ -513,11 +477,9 @@
   display: none;
 }
 
-/* ----- Login ----- */
 #clipinsights__loginContainer {
   text-align: center;
   justify-content: center;
-  /* Breathing room so the form doesn't touch the card edges. */
   padding: 0 28px;
 }
 
@@ -578,13 +540,12 @@
   margin-bottom: 12px;
 }
 
-/* Password input with an inline visibility toggle. */
 .clipinsights__passwordField {
   position: relative;
 }
 
 .clipinsights__passwordField .clipinsights__loginInputs {
-  padding-right: 38px; /* keep typed text clear of the toggle */
+  padding-right: 38px;
 }
 
 .clipinsights__passwordToggle {
@@ -614,7 +575,6 @@
   margin-top: 14px;
 }
 
-/* "or" separator between password login and Google sign-in. */
 .clipinsights__loginDivider {
   display: flex;
   align-items: center;
@@ -646,12 +606,10 @@
   font-weight: 600;
 }
 
-/* ----- Sign-up prompt (guests opening AI features) ----- */
 .clipinsights__signupPrompt {
   padding: 0 32px;
 }
 
-/* ID-scoped so it outranks the `#clip-insights-notepad p { margin: 0 }` reset. */
 #clip-insights-notepad .clipinsights__signupText {
   font-size: 13px;
   line-height: 1.55;
@@ -659,7 +617,6 @@
   margin: 0 0 18px;
 }
 
-/* One clear hierarchy: primary CTA on top, secondary below, quiet exit last. */
 .clipinsights__signupActions {
   display: flex;
   flex-direction: column;
@@ -723,8 +680,6 @@
   border-color: var(--ci-accent-soft);
 }
 
-/* ----- Compact view header (summary / key points / chat / settings) -----
- * Kept low (~30px) so the scrollable content region gets the panel's height. */
 .clipinsights__viewHeader {
   display: flex;
   align-items: center;
@@ -769,7 +724,6 @@
   flex: 0 0 auto;
 }
 
-/* Small square icon button used in view headers (regenerate / clear / close). */
 .clipinsights__iconBtn {
   position: relative;
   width: 26px;
@@ -805,8 +759,6 @@
   cursor: not-allowed;
 }
 
-/* Header icon-button tooltips sit near the card's right edge; right-align them
- * so they can't be clipped by the panel boundary. */
 .clipinsights__viewActions .clipinsights__btnTooltip {
   left: auto;
   right: 0;
@@ -873,7 +825,6 @@
   background-color: var(--ci-accent);
 }
 
-/* ----- Shared status bar (summary / key points / chat) ----- */
 .clipinsights__statusBar,
 #clipinsights__chatStatusBar {
   display: flex;
@@ -987,7 +938,6 @@
   visibility: visible;
 }
 
-/* ----- Button tooltips ----- */
 .clipinsights__btnTooltip {
   position: absolute;
   top: calc(100% + 6px);
@@ -1012,7 +962,6 @@
   visibility: visible;
 }
 
-/* Keyboard shortcut chip inside a tooltip. */
 .clipinsights__btnShortcut {
   margin-left: 6px;
   padding: 1px 4px;
@@ -1023,15 +972,11 @@
   opacity: 0.9;
 }
 
-/* Bottom-row tooltips open upward so they aren't clipped by the card edge. */
 #clipinsights__loginBtnContainer .clipinsights__btnTooltip {
   top: auto;
   bottom: calc(100% + 6px);
 }
 
-/* Keep tooltips inside the panel: a centred tooltip on an edge button would
- * overflow the card and get clipped, so the first column left-aligns and the
- * last column right-aligns its tooltip. */
 .clipinsights__button-container > .clipinsights__button:first-child .clipinsights__btnTooltip,
 #clipinsights__loginBtnContainer > .clipinsights__button:first-child .clipinsights__btnTooltip {
   left: 0;
@@ -1045,7 +990,6 @@
   transform: none;
 }
 
-/* Same for controls that hug the panel's right edge. */
 #clipinsights__loginBtn .clipinsights__btnTooltip,
 #clipinsights__addNoteBtn .clipinsights__btnTooltip {
   left: auto;
@@ -1053,7 +997,6 @@
   transform: none;
 }
 
-/* ----- Chat ----- */
 #clipinsights__chatContainer {
   background-color: var(--ci-surface);
 }
@@ -1092,7 +1035,6 @@
   color: #fff;
   align-self: flex-end;
   border-bottom-right-radius: 4px;
-  /* Preserve line breaks typed with Shift+Enter. */
   white-space: pre-wrap;
 }
 
@@ -1120,15 +1062,11 @@
   border-top: 1px solid var(--ci-line);
 }
 
-/* Answers with wide markdown (tables, code) get the full row so the content
- * scrolls inside its block instead of being squeezed. */
 .clipinsights__message.clipinsights__bot:has(table),
 .clipinsights__message.clipinsights__bot:has(pre) {
   max-width: 100%;
 }
 
-/* "Thinking" indicator: three bouncing dots shown in the bot bubble while we
- * wait for the first streamed token. */
 .clipinsights__typing {
   display: inline-flex;
   align-items: center;
@@ -1165,7 +1103,6 @@
   }
 }
 
-/* Blinking caret trailing the live-streaming answer, like a typing cursor. */
 .clipinsights__caret {
   display: inline-block;
   width: 2px;
@@ -1194,8 +1131,6 @@
   flex: 0 0 auto;
 }
 
-/* Multi-line composer: Enter sends, Shift+Enter adds a line. Grows with the
- * content up to ~3 lines (field-sizing), then scrolls (scrollbar hidden). */
 #clipinsights__chatInput {
   flex: 1 1 auto;
   padding: 9px 11px;
@@ -1227,7 +1162,6 @@
   box-shadow: var(--ci-focus-ring);
 }
 
-/* Round icon-only send button, pinned to the composer's bottom edge. */
 #clipinsights__sendChatBtn {
   flex: 0 0 auto;
   width: 38px;
@@ -1252,8 +1186,6 @@
   cursor: not-allowed;
 }
 
-/* Send tooltip must open upward (input row is at the panel's bottom edge) and
- * right-aligned so it stays inside the panel. */
 #clipinsights__sendChatBtn .clipinsights__btnTooltip {
   top: auto;
   bottom: calc(100% + 6px);
@@ -1262,7 +1194,6 @@
   transform: none;
 }
 
-/* ----- Toasts ----- */
 .clipinsights__toaster {
   position: absolute;
   left: 12px;
@@ -1311,12 +1242,6 @@
   }
 }
 
-/* ----- Markdown (AI content: chat answers & summaries) -----
- * The LLM emits GitHub-flavoured markdown; these rules style every component
- * it produces (bold, lists, tables, code blocks, blockquotes, headings).
- * Selectors are prefixed with the panel id so they beat the UA-margin resets.
- * `display: contents` lets the streaming caret sit inline after the last
- * paragraph instead of dropping to its own line. */
 #clip-insights-notepad .clipinsights__md {
   display: contents;
 }
@@ -1415,7 +1340,6 @@
   border-radius: var(--ci-radius-sm);
 }
 
-/* Fenced code blocks: dark card, horizontal scroll instead of overflow. */
 #clip-insights-notepad .clipinsights__md pre {
   margin: 6px 0 8px;
   padding: 9px 11px;
@@ -1437,7 +1361,6 @@
   white-space: pre;
 }
 
-/* Blockquote — the accent side line. */
 #clip-insights-notepad .clipinsights__md blockquote {
   margin: 6px 0 8px;
   padding: 2px 4px 2px 10px;
@@ -1451,7 +1374,6 @@
   border-top: 1px solid var(--ci-line);
 }
 
-/* Tables: real grid styling; wide tables scroll horizontally in place. */
 #clip-insights-notepad .clipinsights__md table {
   display: block;
   max-width: 100%;
@@ -1485,7 +1407,6 @@
   background-color: var(--ci-surface);
 }
 
-/* ----- Insights (summary / key points) states ----- */
 .clipinsights__insightsEmpty {
   height: 100%;
   display: flex;
@@ -1557,7 +1478,6 @@
   }
 }
 
-/* ----- Settings ----- */
 #clipinsights__settingsBody {
   flex: 1 1 auto;
   min-height: 0;

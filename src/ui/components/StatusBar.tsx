@@ -7,12 +7,10 @@ interface StatusBarProps {
   contextText: string;
   contextState?: ContextState;
   remaining: number;
-  /** Tooltip describing the limit, e.g. "Daily summaries remaining". */
   limitTooltip: string;
   warnAt?: number;
 }
 
-/** Shared info banner: context window label on the left, daily limit badge on the right. */
 export function StatusBar({ contextText, contextState = 'normal', remaining, limitTooltip, warnAt = 2 }: StatusBarProps) {
   const tone = limitTone(remaining, warnAt);
   return (

@@ -69,18 +69,15 @@ describe('outbox settle & reopen persistence races', () => {
     expect(revA.syncStatus).toBe('pending');
     const id = revA.id as number;
 
-    // User edits the note locally to revision B while revision A is in flight.
     vi.setSystemTime(T2);
     await updateNoteText(id, 'revision B');
 
-    // Deliver revision A's acknowledgement (`sentUpdatedAt = T1`).
     const applied = await settle<NoteRecord>(CLIP_STORE.notes, id, T1, (current) => ({
       ...current,
       syncStatus: 'synced',
     }));
     expect(applied).toBe(false);
 
-    // Revision B must remain intact and pending before reopen...
     const beforeReopen = await readById<NoteRecord>(CLIP_STORE.notes, id);
     expect(beforeReopen).toMatchObject({
       id,
@@ -90,7 +87,6 @@ describe('outbox settle & reopen persistence races', () => {
       deleted: false,
     });
 
-    // ...and must still be intact and pending after closing and reopening ClipInsightsDB.
     const opensBefore = idbEnv.openCount;
     idbEnv.reopen();
     expect(idbEnv.activeConnections).toBe(0);
@@ -108,7 +104,6 @@ describe('outbox settle & reopen persistence races', () => {
   });
 
   it('rejects a stale delete ("remove") acknowledgement when superseded by a newer edit/re-create, and keeps the record pending after reopen', async () => {
-    // Seed a queued delete tombstone at T1.
     const id = await putDirect<NoteRecord>(CLIP_STORE.notes, {
       platform: REF.platform,
       contentId: REF.contentId,
@@ -122,7 +117,6 @@ describe('outbox settle & reopen persistence races', () => {
       lastAccessedAt: T1,
     });
 
-    // Supersede the queued delete with an edit / re-creation at T2 > T1.
     await putDirect<NoteRecord>(CLIP_STORE.notes, {
       id,
       platform: REF.platform,
@@ -137,11 +131,9 @@ describe('outbox settle & reopen persistence races', () => {
       lastAccessedAt: T2,
     });
 
-    // Deliver T1's delete acknowledgement (`'remove'`).
     const applied = await settle<NoteRecord>(CLIP_STORE.notes, id, T1, () => 'remove');
     expect(applied).toBe(false);
 
-    // Reopen storage and verify the record was NOT deleted and remains pending.
     const opensBefore = idbEnv.openCount;
     idbEnv.reopen();
     const afterReopen = await readById<NoteRecord>(CLIP_STORE.notes, id);
@@ -163,7 +155,6 @@ describe('outbox settle & reopen persistence races', () => {
     vi.setSystemTime(T2);
     await deleteNote(id);
 
-    // Delivering revA's `'synced'` ack must NOT overwrite the pending delete tombstone.
     const applied = await settle<NoteRecord>(CLIP_STORE.notes, id, T1, (current) => ({
       ...current,
       syncStatus: 'synced',
@@ -273,8 +264,6 @@ describe('outbox settle & reopen persistence races', () => {
       const body = JSON.parse(String(init?.body)) as { items: PushItem[] };
       pushedPayloads.push(body.items);
 
-      // On the first push (revision A), simulate the user editing the note to
-      // revision B while the network request is still in flight.
       if (pushedPayloads.length === 1) {
         vi.setSystemTime(T2);
         await updateNoteText(id, 'revision B');
@@ -299,7 +288,6 @@ describe('outbox settle & reopen persistence races', () => {
 
     await drainOutbox('enabled');
 
-    // First push sent revision A (T1), but revision B (T2) must remain pending across reopen.
     expect(pushedPayloads).toHaveLength(1);
     expect(pushedPayloads[0][0]).toMatchObject({ type: 'note', text: 'revision A', updated_at: T1 });
 
@@ -311,7 +299,6 @@ describe('outbox settle & reopen persistence races', () => {
       syncStatus: 'pending',
     });
 
-    // Next outbox run picks up revision B (T2) and settles it cleanly.
     await drainOutbox('enabled');
     expect(pushedPayloads).toHaveLength(2);
     expect(pushedPayloads[1][0]).toMatchObject({ type: 'note', text: 'revision B', updated_at: T2 });
@@ -331,7 +318,6 @@ describe('outbox settle & reopen persistence races', () => {
     await storeToken('access', access);
     await storeToken('refresh', access);
 
-    // Existing synced summary is deleted at T1 -> becomes a pending tombstone.
     const summaryId = await putDirect<SummaryRecord>(CLIP_STORE.summaries, {
       platform: REF.platform,
       contentId: REF.contentId,
@@ -352,7 +338,6 @@ describe('outbox settle & reopen persistence races', () => {
       const sent = body.items[0] as Extract<PushItem, { type: 'summary' | 'keypoints' }>;
       expect(sent).toMatchObject({ type: 'summary', deleted: true, updated_at: T1 });
 
-      // While delete@T1 is in flight, user regenerates summary at T2 (same row id).
       vi.setSystemTime(T2);
       await saveInsight(CLIP_STORE.summaries, REF, 'freshly regenerated summary');
 
@@ -372,7 +357,6 @@ describe('outbox settle & reopen persistence races', () => {
 
     await drainOutbox('enabled');
 
-    // Stale delete ack must NOT remove the regenerated summary, even after reopen.
     idbEnv.reopen();
     const persisted = await readById<SummaryRecord>(CLIP_STORE.summaries, summaryId);
     expect(persisted).toMatchObject({
@@ -437,7 +421,6 @@ describe('applyServerItems and evictStale persistence guarantees', () => {
     await putAccess({ platform: staleRef.platform, contentId: staleRef.contentId, lastOpenedAt: oldOpen, evicted: false });
     await putAccess({ platform: freshRef.platform, contentId: freshRef.contentId, lastOpenedAt: recentOpen, evicted: false });
 
-    // Stale video: synced, pending, error, and local across notes & screenshots.
     for (const status of ['synced', 'pending', 'error', 'local'] as const) {
       await putDirect<NoteRecord>(CLIP_STORE.notes, {
         platform: staleRef.platform,
@@ -470,7 +453,6 @@ describe('applyServerItems and evictStale persistence guarantees', () => {
       });
     }
 
-    // Stale videos for insights (unique per content): one synced (evictable), one pending, one error.
     const stalePendingInsightRef = { platform: 'youtube', contentId: 'https://www.youtube.com/watch?v=stale-pending-insight' };
     const staleErrorInsightRef = { platform: 'youtube', contentId: 'https://www.youtube.com/watch?v=stale-error-insight' };
     await putAccess({ ...stalePendingInsightRef, lastOpenedAt: oldOpen, evicted: false });
@@ -514,7 +496,6 @@ describe('applyServerItems and evictStale persistence guarantees', () => {
       lastAccessedAt: T0,
     });
 
-    // Fresh video's synced note must NOT be evicted.
     await putDirect<NoteRecord>(CLIP_STORE.notes, {
       ...freshRef,
       clientId: 'fresh-note-synced',
@@ -528,7 +509,6 @@ describe('applyServerItems and evictStale persistence guarantees', () => {
     });
 
     const evictedCount = await evictStale(now);
-    // Only the 4 stale synced records (note, screenshot, summary, keypoints) are evicted.
     expect(evictedCount).toBe(4);
 
     idbEnv.reopen();

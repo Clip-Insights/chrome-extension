@@ -36,7 +36,6 @@ describe('formatResetTime', () => {
   });
 
   it('shows the local date beyond 24 hours', () => {
-    // Exact rendering is locale/timezone dependent; pin the shape only.
     expect(formatResetTime(at(30 * 3_600_000), NOW)).toMatch(/^on .*\d/);
   });
 

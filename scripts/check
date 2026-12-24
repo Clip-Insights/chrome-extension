@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 group=${1:-}
-unset VITE_API_URL VITE_WEB_APP_URL VITE_TOKEN_SECRET VITE_GOOGLE_EXTENSION_CLIENT_ID
+unset VITE_API_URL VITE_WEB_APP_URL VITE_TOKEN_SECRET VITE_GOOGLE_EXTENSION_CLIENT_ID VITE_UNPACKED_DEV
 export VITE_API_URL=https://api.invalid
 export VITE_WEB_APP_URL=https://app.invalid
 export VITE_TOKEN_SECRET=synthetic-validation-only
@@ -24,7 +24,6 @@ run_build() {
   node --test scripts/verify-artifact.test.mjs
 }
 
-# The same offline factory tests as CI: review rules, governance record and runbook links.
 run_factory_tests() {
   python3 -B -m unittest discover -s scripts/factory -p 'test_*.py'
 }

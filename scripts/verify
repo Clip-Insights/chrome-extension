@@ -11,7 +11,6 @@ source scripts/toolchain
 [[ -f node_modules/.package-lock.json ]] || { echo 'Missing dependencies. Run ./scripts/bootstrap.' >&2; exit 2; }
 export TZ=UTC CI=1 NEXT_TELEMETRY_DISABLED=1 npm_config_offline=true
 builtin_hooks() (
-  # prek needs a repository to list files; a source export (git archive) has none.
   if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     tmp_git=$(mktemp -d) || exit 1
     trap 'rm -rf "$tmp_git"' EXIT

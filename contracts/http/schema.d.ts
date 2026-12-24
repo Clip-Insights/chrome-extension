@@ -250,7 +250,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 400: a missing or rejected Google token (`error`). 503: Google could not be reached. 401: a rejected Authorization header. */
+        /** @description 400: a missing or rejected Google token (`error`). 503: Google could not be reached. 401: a rejected Authorization header, or the account was deleted during the sign-in. */
         post: operations["account_google_login_create"];
         delete?: never;
         options?: never;
@@ -522,6 +522,10 @@ export interface components {
             name?: string;
         };
         UserChangePasswordRequest: {
+            /** @description Current password, required for accounts that have a password. */
+            current_password?: string;
+            /** @description Recent Google ID token, required for Google-only accounts without a password. */
+            google_id_token?: string;
             password: string;
         };
         /** @description Plain confirmation used by account and billing views: {"msg": "..."}. */
@@ -545,6 +549,8 @@ export interface components {
         };
         RefreshedToken: {
             access: string;
+            /** @description Present when JWT_ROTATE_REFRESH_TOKENS is enabled. */
+            refresh?: string;
         };
         /** @description simplejwt's body for a token it rejects. */
         TokenRefused: {
@@ -936,6 +942,22 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WrappedDetailError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitExceeded"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

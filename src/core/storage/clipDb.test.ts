@@ -14,7 +14,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A database as an older release left it, with one row in every record store. */
 async function seedVersion(version: number): Promise<void> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = env.indexedDB.open(CLIP_DB_NAME, version);

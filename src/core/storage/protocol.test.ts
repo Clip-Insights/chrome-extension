@@ -29,7 +29,6 @@ describe('handshake', () => {
     expect(isAuthenticHello({ type: FRAME_HELLO, nonce: `${NONCE}x` }, NONCE)).toBe(false);
     expect(isAuthenticHello({ type: FRAME_HELLO }, NONCE)).toBe(false);
     expect(isAuthenticHello({ type: FRAME_HELLO, nonce: 42 }, NONCE)).toBe(false);
-    // Both sides empty must not count as a match.
     expect(isAuthenticHello({ type: FRAME_HELLO, nonce: '' }, '')).toBe(false);
   });
 

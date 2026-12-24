@@ -1,5 +1,3 @@
-// Offline negative tests for the store archive, release gate and scheduled checks.
-// No network, browser or store access: Git runs on a throwaway repository.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -40,7 +38,6 @@ function temp(prefix) {
 }
 after(() => temps.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-/** main: A -> B (release 4.1.0); feature: C (unmerged). */
 function makeRepo() {
   const root = temp('clip-release-repo-');
   sh(root, '-c', 'init.defaultBranch=main', 'init', '-q');
@@ -83,7 +80,6 @@ function manifest(overrides = {}) {
   };
 }
 
-/** A release build directory, optionally with defects. */
 function buildDir({
   manifestOverrides = {},
   apiOrigin = 'https://clipinsights-159611886407.europe-west1.run.app',
@@ -115,7 +111,6 @@ describe('zip', () => {
     assert.equal(back.get('a/x.js').toString(), 'x'.repeat(5000));
   });
 
-  // Patch a valid archive in place so the reader sees what a hostile or broken tool could produce.
   const patched = (mutate, files = [['zz/evil.js', Buffer.from('evil')]]) => {
     const zip = writeZip(files);
     mutate(zip);
@@ -219,10 +214,8 @@ describe('archive qualification', () => {
     }
     const approved = (extra) => run(buildDir({ extra })).failures;
     assert.deepEqual(approved({ 'assets/a.js': `fetch("${api}/api/plans/?x=1")` }), []);
-    // A second backend next to the approved one is refused as well.
     failsWith(buildDir({ extra: { 'assets/a.js': `fetch("${api}.staging.test/api/")` } }), `unapproved origin ${api}.staging.test`);
     failsWith(buildDir({ extra: { 'assets/a.js': 'open("https://staging.clipinsights.org/x")' } }), 'unapproved origin https://staging.clipinsights.org');
-    // Text that is not executable code does not count as a built-in origin.
     failsWith(buildDir({ apiOrigin: '', extra: { 'notes.json': `"${api}"` } }), 'no approved API origin');
   });
 

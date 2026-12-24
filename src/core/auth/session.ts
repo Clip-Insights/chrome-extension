@@ -3,11 +3,11 @@ import { login as apiLogin, googleLogin as apiGoogleLogin, registerTokenRefreshe
 import { getGoogleIdToken } from '@/core/auth/googleLogin';
 import { GOOGLE_EXTENSION_CLIENT_ID } from '@/core/api/env';
 import { notifyAuthChanged } from '@/core/sync/messages';
-import { clearTokens, getToken, storeToken } from './tokenStore';
-import { tokenUserId, tryRefresh } from './tokens';
+import { getToken } from './tokenStore';
+import { clearSessionTokens, setSessionTokens, tokenUserId, tryRefresh } from './tokens';
 
 export type { AuthStatus } from './tokens';
-export { checkAuthStatus, getValidAccessToken, isTokenExpired } from './tokens';
+export { checkAuthStatus, getValidAccessToken } from './tokens';
 
 export interface LoginResult {
   ok: boolean;
@@ -17,10 +17,8 @@ export interface LoginResult {
 export async function login(email: string, password: string): Promise<LoginResult> {
   try {
     const outcome = await apiLogin(email, password);
-    // Shown verbatim: a 403 tells the user to verify their email first.
     if (!outcome.ok) return { ok: false, message: outcome.message };
-    await storeToken('access', outcome.token.access);
-    await storeToken('refresh', outcome.token.refresh);
+    await setSessionTokens({ access: outcome.token.access, refresh: outcome.token.refresh });
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch {
@@ -36,8 +34,7 @@ export async function googleLogin(): Promise<LoginResult> {
     const idToken = await getGoogleIdToken(GOOGLE_EXTENSION_CLIENT_ID);
     const outcome = await apiGoogleLogin(idToken);
     if (!outcome.ok) return { ok: false, message: outcome.message };
-    await storeToken('access', outcome.token.access);
-    await storeToken('refresh', outcome.token.refresh);
+    await setSessionTokens({ access: outcome.token.access, refresh: outcome.token.refresh });
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch (err) {
@@ -48,13 +45,10 @@ export async function googleLogin(): Promise<LoginResult> {
 }
 
 export async function logout(): Promise<void> {
-  await clearTokens();
+  await clearSessionTokens();
   notifyAuthChanged();
 }
 
-// Let the API client recover from a 401 mid-session (token revoked or expired
-// despite the proactive check) by refreshing once and retrying the request,
-// provided the refreshed token still belongs to the same account.
 registerTokenRefresher(async (failedToken) => {
   if (!(await tryRefresh(failedToken))) return null;
   const fresh = await getToken('access');

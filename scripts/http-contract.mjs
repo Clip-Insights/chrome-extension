@@ -23,7 +23,6 @@ for (const id of fixtures) {
 if (checkout) {
   const source = JSON.parse(upstream("openapi/v1/openapi.json"));
   const schemas = {};
-  // Follow only local schema references reachable from the consumed operations.
   function collect(value) {
     if (!value || typeof value !== "object") return;
     if (value.$ref) {
@@ -57,7 +56,6 @@ if (!/^[a-f0-9]{40}$/.test(pin.revision)) throw new Error("Missing backend revis
 const sha256 = Object.fromEntries(Object.entries(files).map(([name, text]) => [name, digest(text)]));
 files["lock.json"] = json({ repository, revision: pin.revision, sha256 });
 if (!checkout && files["lock.json"] !== read("lock.json")) throw new Error("HTTP contract digest mismatch");
-// Fail before handing a reference to the resolver, even if the lock changed too.
 const document = JSON.parse(files["openapi.json"], (key, value) => {
   if (key === "$ref" && !/^#\/components\/schemas\/\w+$/.test(value)) {
     throw new Error("Only local schema references are supported");

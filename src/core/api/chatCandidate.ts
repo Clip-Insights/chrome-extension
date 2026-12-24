@@ -4,7 +4,6 @@ import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import pinned from '../../../contracts/chat/v1/manifest.json';
 
-// Only these expectations drive the replay. Candidate metadata must agree with them.
 const { fixtures, ...header } = pinned;
 const trusted = {
   ...fixtures,

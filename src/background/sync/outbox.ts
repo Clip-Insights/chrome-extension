@@ -16,12 +16,6 @@ import {
   shouldSend,
 } from './rules';
 
-/**
- * Drains the outbox: `pending` records go to the server (backend
- * docs/NOTES_SYNC.md, "Phase B: extension", B2). Every step can be repeated
- * safely, so a worker stopped half-way just resumes on the next run.
- */
-
 const PUSH_BATCH = 100;
 const UPLOAD_CONCURRENCY = 2;
 const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -65,7 +59,6 @@ async function pushEntries(entries: Entry[], expectedUserId?: string | null): Pr
   }
 }
 
-/** Notes, summaries, key points and screenshot deletes, through `push/`. */
 async function pushRecords(mode: SyncMode, expectedUserId?: string | null): Promise<void> {
   const entries: Entry[] = [];
   for (const record of await listByStatus<NoteRecord>(CLIP_STORE.notes, 'pending')) {
@@ -85,7 +78,6 @@ async function pushRecords(mode: SyncMode, expectedUserId?: string | null): Prom
 
 async function imageOf(record: ScreenshotRecord): Promise<Blob | null> {
   if (record.blob) return record.blob;
-  // Pre-4.0.6 screenshots that migration could not convert keep a data URL.
   if (record.url) return (await fetch(record.url)).blob();
   return null;
 }
@@ -106,7 +98,6 @@ const markScreenshot = (record: ScreenshotRecord, change: (r: ScreenshotRecord) 
 const markError = (record: ScreenshotRecord, reason: string) =>
   markScreenshot(record, (r) => ({ ...r, syncStatus: 'error', syncError: reason }));
 
-/** Upload one screenshot: reserve, PUT, commit. Errors the user must act on mark it `error`. */
 async function uploadScreenshot(record: ScreenshotRecord, expectedUserId?: string | null): Promise<void> {
   const blob = await imageOf(record);
   if (!blob) {
@@ -151,12 +142,11 @@ async function uploadScreenshot(record: ScreenshotRecord, expectedUserId?: strin
       await markError(record, error.status === 400 ? 'invalid' : error.reason);
       return;
     }
-    // `upload_missing`, a size mismatch, a failed PUT: try again next run.
     if (error.status === 409 || error.status === 422 || error.reason === 'upload_failed') {
       console.warn(`Clip Insights sync: screenshot ${record.clientId} will be retried (${error.reason})`);
       return;
     }
-    throw error; // network, 5xx, 401, rate limit, mode change: the engine backs off
+    throw error;
   }
 }
 
@@ -177,7 +167,6 @@ async function uploadScreenshots(expectedUserId?: string | null): Promise<void> 
   if (failure !== null) throw failure;
 }
 
-/** Send everything pending that the mode allows. */
 export async function drainOutbox(mode: SyncMode, expectedUserId?: string | null): Promise<void> {
   await pushRecords(mode, expectedUserId);
   if (mode === 'enabled') await uploadScreenshots(expectedUserId);

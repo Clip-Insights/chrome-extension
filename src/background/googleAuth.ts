@@ -5,7 +5,6 @@ import {
   type GoogleLoginResponse,
 } from '@/core/auth/googleLogin';
 
-/** Run Google OAuth via chrome.identity (background / SW only). */
 export async function handleGoogleLoginMessage(
   message: GoogleLoginRequest,
 ): Promise<GoogleLoginResponse> {

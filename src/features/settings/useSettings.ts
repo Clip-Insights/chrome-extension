@@ -3,14 +3,13 @@ import { fetchProfile, type UserProfile } from '@/core/api/client';
 import { getValidAccessToken } from '@/core/auth/session';
 import { getPlanInfo, type PlanInfo } from '@/core/limits/limitService';
 
-export interface UseSettings {
+interface UseSettings {
   profile: UserProfile | null;
   plan: PlanInfo | null;
   loading: boolean;
   error: string | null;
 }
 
-/** Loads the account profile and plan/usage details for the settings view. */
 export function useSettings(): UseSettings {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [plan, setPlan] = useState<PlanInfo | null>(null);

@@ -1,12 +1,13 @@
 {
   "name": "clip-insights-ext",
   "packageManager": "npm@10.9.9",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "description": "Clip Insights: capture video screenshots, timestamped notes, AI summaries, key points, and chat across learning platforms.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:unpacked": "VITE_UNPACKED_DEV=true npm run build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

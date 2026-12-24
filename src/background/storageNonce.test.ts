@@ -11,7 +11,6 @@ function stubSessionStorage(initial: Record<string, unknown> = {}) {
   return { data, session };
 }
 
-// The module caches the nonce, so each test loads a fresh copy (a new worker).
 const load = async () => (await import('./storageNonce')).getStorageNonce;
 
 describe('getStorageNonce', () => {

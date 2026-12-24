@@ -1,20 +1,3 @@
-/**
- * Faithful in-memory IndexedDB fake for Vitest (`node` environment).
- *
- * Supports `ClipInsightsDB` schema upgrades, auto-increment and composite
- * primary keys, sparse & unique indexes, `IDBKeyRange` bounds, `openKeyCursor`,
- * serialized transaction locking on overlapping scopes, transaction commit/abort
- * rollback with `AbortError` request rejection, structured cloning, and
- * simulating closing and reopening storage across persistent backing maps.
- *
- * Known limitation: transaction auto-commit uses a pure-microtask idle check
- * (so tests using `vi.useFakeTimers()` never stall on timers). Because
- * `fakeChrome` also settles on microtasks, production code that mistakenly
- * awaits `chrome.storage` or other async APIs inside `withClipStore` would not
- * trigger `TransactionInactiveError` here even though real Chrome IndexedDB
- * commits at the end of the microtask turn.
- */
-
 type KeyPrimitive = number | string | Date;
 type KeyLike = KeyPrimitive | KeyLike[];
 
@@ -52,7 +35,7 @@ function keyTypeRank(key: KeyLike): number {
   throw new TypeError(`Unsupported IDB key: ${String(key)}`);
 }
 
-export function compareIdbKeys(a: KeyLike, b: KeyLike): number {
+function compareIdbKeys(a: KeyLike, b: KeyLike): number {
   const rankA = keyTypeRank(a);
   const rankB = keyTypeRank(b);
   if (rankA !== rankB) return rankA < rankB ? -1 : 1;
@@ -133,7 +116,7 @@ function cloneValue<T>(value: T): T {
   return structuredClone(value);
 }
 
-export class FakeIDBKeyRange {
+class FakeIDBKeyRange {
   readonly lower: KeyLike | undefined;
   readonly upper: KeyLike | undefined;
   readonly lowerOpen: boolean;
@@ -333,9 +316,6 @@ class FakeTransaction {
   private scheduleIdleCommitCheck(): void {
     if (this.settleScheduled || this.state !== 'active') return;
     this.settleScheduled = true;
-    // Drain pure microtasks (zero timers/sleeps) so async `withClipStore`
-    // callbacks resuming after `promisifyRequest` can issue follow-up requests
-    // before the transaction auto-commits.
     const check = (remainingTicks: number, observedSeq: number) => {
       queueMicrotask(() => {
         if (this.state !== 'active') {
@@ -430,7 +410,6 @@ class FakeTransaction {
       throw new DOMException(`Key already exists in store "${store.schema.name}"`, 'ConstraintError');
     }
 
-    // Validate unique indexes against all other rows in this store.
     for (const index of store.schema.indexes.values()) {
       if (!index.unique) continue;
       const candidateKey = extractKeyPath(value, index.keyPath);
@@ -660,24 +639,13 @@ class FakeDatabaseHandle {
   }
 }
 
-export interface FakeIndexedDbEnv {
+interface FakeIndexedDbEnv {
   readonly indexedDB: IDBFactory;
   readonly IDBKeyRange: typeof FakeIDBKeyRange;
-  /** Number of times `indexedDB.open` was called. */
   readonly openCount: number;
-  /** Number of active open connections. */
   readonly activeConnections: number;
-  /**
-   * Simulate closing all open database connections (invoking `onversionchange`
-   * so `openClipDb` drops its cached handle) while preserving committed
-   * persistent backing maps. The next storage call genuinely reopens the DB.
-   * Note: this verifies IndexedDB persistence only; it does not reset
-   * module-level runtime singletons (such as auth refresh or sync-loop state).
-   */
   reopen(): void;
-  /** Stores and indexes of a database, for comparing it with a recorded schema. */
   schema(name: string): Record<string, unknown>;
-  /** Wipe all databases and close any open handles (for clean test isolation). */
   reset(): void;
 }
 

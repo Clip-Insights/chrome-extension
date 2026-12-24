@@ -1,21 +1,12 @@
 import { fetchMyPlan, fetchPlans, type MyPlanResponse, type PlanLimits } from '@/core/api/client';
 import { getValidAccessToken } from '@/core/auth/session';
 
-/**
- * Plan-driven quota service. Limits are defined and enforced on the backend;
- * this module caches the caller's plan (guest plan when logged out) so the UI
- * can show remaining counts and gate client-only features (notes, screenshots)
- * with backend-managed values. Replaces the old localStorage daily counters.
- */
-
 export interface PlanInfo {
   limits: PlanLimits;
-  /** Live usage counters; null when logged out (guests have no AI usage). */
   usage: MyPlanResponse['usage'] | null;
   isGuest: boolean;
 }
 
-/** Used only when the backend is unreachable, mirroring the seeded guest plan. */
 const OFFLINE_FALLBACK: PlanInfo = {
   limits: {
     slug: 'guest',
@@ -54,7 +45,6 @@ async function loadPlanInfo(): Promise<PlanInfo> {
   return { limits: guest, usage: null, isGuest: true };
 }
 
-/** The caller's plan limits and usage, cached briefly to keep the UI snappy. */
 export async function getPlanInfo(): Promise<PlanInfo> {
   if (cached && Date.now() - cached.fetchedAt < PLAN_CACHE_TTL_MS) return cached.info;
   inflight ??= loadPlanInfo()
@@ -69,14 +59,12 @@ export async function getPlanInfo(): Promise<PlanInfo> {
   return inflight;
 }
 
-/** Drop the cache (after consuming a quota, logging in/out, or a 401/429). */
 export function invalidatePlanInfo(): void {
   cached = null;
 }
 
-export type LimitTone = 'normal' | 'warning' | 'depleted';
+type LimitTone = 'normal' | 'warning' | 'depleted';
 
-/** Badge colour tone given remaining count (warning threshold defaults to 2). */
 export function limitTone(remaining: number, warnAt = 2): LimitTone {
   if (remaining <= 0) return 'depleted';
   if (remaining <= warnAt) return 'warning';

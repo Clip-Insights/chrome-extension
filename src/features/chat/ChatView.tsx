@@ -78,10 +78,6 @@ export function ChatView({ chat, onClose }: ChatViewProps) {
                   <span />
                 </span>
               ) : m.role === 'bot' ? (
-                // The AI answers in GitHub-flavoured markdown (bold, lists,
-                // tables, code); render it sanitized instead of as raw text.
-                // Errors stay in a separate alert block so they are never mixed
-                // into the model answer.
                 <>
                   {m.content !== '' && (
                     <div className="clipinsights__md" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />
@@ -109,7 +105,6 @@ export function ChatView({ chat, onClose }: ChatViewProps) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
-            // Enter sends; Shift+Enter inserts a newline (like every chat app).
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               submit();

@@ -68,7 +68,6 @@ describe('useChat against pinned contracts/chat/v1 fixtures', () => {
         error: 'Something went wrong',
       });
       expect(showToast).toHaveBeenCalledWith('Something went wrong', 'error');
-      // Failed bot turns are excluded from subsequent conversation memory.
       expect(buildHistory(state.messages)).toEqual([{ role: 'user', content: 'Explain' }]);
     },
   );

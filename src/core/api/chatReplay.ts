@@ -1,7 +1,6 @@
 import { expect, vi } from 'vitest';
 import { streamChat, type ChatRequest } from '@/core/api/client';
 
-// S3 added this case after the pinned S1 bundle.
 export const accountingWire = 'data: "Hi"\n\ndata: "\\nworld"\n\ndata: Error: Could not record usage\n\n';
 
 export interface FixtureExpectation {
@@ -80,7 +79,6 @@ export async function checkStream(
     expect(result.tokens, `${fixtureId} (${plan.label}) tokens`).toEqual(expected.tokens);
     expect(result.answer, `${fixtureId} (${plan.label}) answer`).toBe(expected.answer);
     const label = fixtureId + ' (' + plan.label + ')';
-    // Released clients return whether any token arrived after a failed stream.
     const completed = legacy ? expected.complete || expected.tokens.length > 0 : expected.complete;
     expect(result.completed, label).toBe(completed);
     expect(result.completions, label).toBe(legacy ? 0 : Number(expected.complete));

@@ -1,15 +1,17 @@
 import { GOOGLE_LOGIN_MSG, type GoogleLoginRequest } from '@/core/auth/googleLogin';
+import { isAuthCoordinatorRequest, markServiceWorkerRefreshCoordinator } from '@/core/auth/tokens';
 import { isNonceRequest } from '@/core/storage/protocol';
 import { isAuthChanged, isOpenContent, isSyncKick } from '@/core/sync/messages';
+import { handleAuthMessage } from './authRefresh';
 import { handleGoogleLoginMessage } from './googleAuth';
 import { getStorageNonce } from './storageNonce';
 import { openContent } from './sync/content';
 import { requestSync } from './sync/engine';
 
-/** Background sync wakes at least this often (backend docs/NOTES_SYNC.md, B2). */
+markServiceWorkerRefreshCoordinator(true);
+
 const SYNC_ALARM = 'clipinsights-sync';
 const SYNC_PERIOD_MINUTES = 5;
-/** Local writes come in bursts (typing, several screenshots): wait a moment, then send them together. */
 const KICK_DELAY_MS = 2_000;
 
 function startSync(force = false): void {
@@ -37,8 +39,15 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 let kickTimer: ReturnType<typeof setTimeout> | undefined;
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // Only this extension's own content scripts and pages talk to the worker.
   if (sender.id !== chrome.runtime.id) return;
+
+  if (isAuthCoordinatorRequest(message)) {
+    handleAuthMessage(message, sender).then(
+      (result) => sendResponse(result),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
+  }
 
   if (isNonceRequest(message)) {
     getStorageNonce().then(
@@ -48,7 +57,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ error: error instanceof Error ? error.message : String(error) });
       },
     );
-    return true; // keep channel open for async response
+    return true;
   }
 
   if (isSyncKick(message)) {
@@ -76,5 +85,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   void handleGoogleLoginMessage(message as GoogleLoginRequest).then(sendResponse);
-  return true; // keep channel open for async response
+  return true;
 });

@@ -15,7 +15,6 @@ export const APPROVED_HOST_PERMISSIONS = [
   'https://*.s3.eu-central-003.backblazeb2.com/*',
 ];
 
-// None are used. Users could be asked to grant them at any time after installing.
 export const APPROVED_OPTIONAL_PERMISSIONS = [];
 export const APPROVED_OPTIONAL_HOST_PERMISSIONS = [];
 
@@ -47,6 +46,8 @@ export function verifyArtifact(buildDir) {
   const files = new Set(collectFiles(root));
 
   assert.equal(manifest.manifest_version, 3, 'manifest_version must be 3');
+  assert.equal(manifest.key, undefined, 'store package manifest must not set key');
+  assert.equal(manifest.update_url, undefined, 'store package manifest must not set update_url');
 
   assert.ok(manifest.background?.service_worker, 'service worker missing');
   assert.ok(

@@ -10,7 +10,7 @@ Linux x86-64, UTC, clean source export, `npm ci --no-audit --no-fund --prefer-of
 
 The clean install took 2.04 s, type checking 3.24 s and the production build 4.47 s. All 157 unit tests in 22 files passed in 1.37 s with no skips. No warnings were recorded. No browser or sync integration tests ran. Use the [development guide](DEVELOPMENT.md) for public API, OAuth and local-only test configuration.
 
-The [public store listing](https://chromewebstore.google.com/detail/clip-insights/ccgechmifoecebnimnccgahnoklklilj) retrieved for this inventory showed 4.0.5. The checked-out manifest derives 4.1.0 from `package.json`. Retain compatibility with tags `v4.0.5` and `v4.1.0` pending publisher confirmation. The listing may lag and does not prove installed version distribution, published source SHA or update completion. The publisher should record usage by version and the rollback window before retiring a reader.
+The [public store listing](https://chromewebstore.google.com/detail/clip-insights/ccgechmifoecebnimnccgahnoklklilj) retrieved for this inventory showed 4.0.5. The checked-out manifest derives 4.1.1 from `package.json`. Retain compatibility with tags `v4.0.5` and `v4.1.0` pending publisher confirmation. The listing may lag and does not prove installed version distribution, published source SHA or update completion. The publisher should record usage by version and the rollback window before retiring a reader.
 
 ## Checks and hooks
 

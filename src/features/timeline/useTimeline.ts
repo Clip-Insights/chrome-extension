@@ -29,7 +29,6 @@ function insertSorted(items: TimelineItem[], item: TimelineItem): TimelineItem[]
 
 export interface UseTimeline {
   items: TimelineItem[];
-  /** Per-plan cap on a single note's length, for the composer's live enforcement. */
   maxNoteChars: number;
   addNote: (text: string) => Promise<void>;
   addScreenshot: () => Promise<void>;
@@ -37,7 +36,6 @@ export interface UseTimeline {
   removeScreenshot: (id: number) => Promise<void>;
   editNote: (id: number, text: string) => Promise<void>;
   clearAll: () => Promise<void>;
-  /** Jump the video to a timestamp (clicking a note/screenshot time badge). */
   seekTo: (seconds: number) => void;
 }
 
@@ -57,7 +55,6 @@ export function useTimeline(): UseTimeline {
           show(LOAD_FAILED_MESSAGE, 'error');
         },
       );
-    // Local first, then whatever the server adds (paid plans) or images it restores.
     void load().then(() => refreshFromServer(ctx.contentId));
     const unsubscribe = onRemoteChange((contentId) => {
       if (contentId === ctx.contentId) void load();
@@ -69,7 +66,6 @@ export function useTimeline(): UseTimeline {
     };
   }, [ctx.contentId, show]);
 
-  // Retention cleanup: at most once a day, when idle (ARCHITECTURE.md#notes-screenshots-and-storage).
   useEffect(() => schedulePurge(), []);
 
   const addNote = useCallback(
@@ -84,15 +80,11 @@ export function useTimeline(): UseTimeline {
         show(`Note limit (${limits.max_notes_per_video}) reached for this video on your plan.`, 'error');
         return;
       }
-      // The composer already trims to the plan limit; this is the safety net.
       const capped = limits.max_note_chars > 0 ? text.slice(0, limits.max_note_chars) : text;
       try {
         const note = await saveNote(capped, video.currentTime, ctx.contentId);
         setItems((prev) => insertSorted(prev, { type: 'note', data: note }));
       } catch (error) {
-        // Never fail silently: a rejected write (e.g. browser storage full) would
-        // otherwise just drop the note with no feedback. Rethrow so the composer
-        // keeps the user's text for a retry.
         console.error('Failed to save note', error);
         show(STORAGE_FULL_MESSAGE, 'error');
         throw error;
@@ -122,7 +114,6 @@ export function useTimeline(): UseTimeline {
     }
   }, [adapter, ctx.contentId, items, show]);
 
-  /** Run a storage change; on failure keep the list as it is and tell the user. */
   const change = useCallback(
     async (label: string, write: () => Promise<void>, apply: () => void) => {
       try {

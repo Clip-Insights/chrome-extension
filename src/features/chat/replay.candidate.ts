@@ -22,7 +22,6 @@ for (const { id, bytes, expected, status } of readCandidate(directory)) {
     expect(state.sending).toBe(false);
     expect(invalidatePlanInfo).toHaveBeenCalledTimes(1);
     if (legacy) {
-      // Characterize the shipped hook separately so a wire pass never hides this loss.
       expect(state.messages[1]).toEqual({ role: 'bot', content: 'Error: ' + error });
     } else {
       expect(state.messages[1]).toEqual({ role: 'bot', content: expected.answer, status: 'interrupted', error });

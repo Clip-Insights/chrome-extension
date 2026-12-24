@@ -8,60 +8,45 @@ import { segmentRuns, splitParagraphs, tokenizeWords, type TextRun } from './ric
 export interface PdfInput {
   title: string;
   contentUrl: string;
-  /** Notes + screenshots, already sorted by timestamp. */
   timeline: TimelineItem[];
   summary: string | null;
   keypoints: string[];
 }
 
-export interface PdfOutput {
+interface PdfOutput {
   blob: Blob;
   fileName: string;
 }
 
 type RGB = [number, number, number];
 
-/** One brand-aligned palette, used for every element so the document reads as a set. */
 const C = {
-  accent: [66, 85, 255] as RGB, // #4255ff
-  accentSoft: [237, 239, 255] as RGB, // #edefff
-  ink: [38, 40, 59] as RGB, // headings
-  body: [71, 74, 99] as RGB, // paragraph text
-  muted: [142, 145, 163] as RGB, // captions / meta
-  line: [228, 230, 240] as RGB, // hairlines
+  accent: [66, 85, 255] as RGB,
+  accentSoft: [237, 239, 255] as RGB,
+  ink: [38, 40, 59] as RGB,
+  body: [71, 74, 99] as RGB,
+  muted: [142, 145, 163] as RGB,
+  line: [228, 230, 240] as RGB,
 };
 
-/** One type scale (all Helvetica) so sizing is consistent throughout. */
 const T = { brand: 15, title: 15, section: 9.5, body: 10, lead: 10.5, caption: 8 };
 
 const PAGE = { margin: 18, footer: 16 };
-const LEADING = 5.2; // body line height in mm
+const LEADING = 5.2;
 const PT_TO_MM = 25.4 / 72;
 
-/**
- * Font stack the browser uses to draw characters jsPDF's standard fonts can't
- * encode (emoji, CJK, arrows, any non-CP-1252 script). The generic families at
- * the end let the OS fall back to whatever covers the script.
- */
 const GLYPH_FONT_STACK =
   '"Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif';
 
-/** Oversampling factor for glyph images so they stay crisp in the PDF. */
 const GLYPH_SCALE = 4;
 
 interface GlyphImage {
   dataUrl: string;
   widthMm: number;
   heightMm: number;
-  /** Distance from the image top to the text baseline, in mm. */
   ascentMm: number;
 }
 
-/**
- * Renders non-CP-1252 runs (emoji, other scripts, symbols) to small PNGs via
- * a canvas, letting the browser's text stack do shaping and font fallback.
- * Results are cached per (value, size, color) — repeated emoji cost one render.
- */
 class GlyphRenderer {
   private measureCtx = document.createElement('canvas').getContext('2d')!;
   private cache = new Map<string, GlyphImage>();
@@ -81,14 +66,12 @@ class GlyphRenderer {
     const ctx = canvas.getContext('2d')!;
     ctx.font = `${px}px ${GLYPH_FONT_STACK}`;
     const metrics = ctx.measureText(value);
-    // Fall back to em-box fractions when actual bounds are missing (rare).
     const ascent = Math.ceil(metrics.actualBoundingBoxAscent || px * 0.8);
     const descent = Math.ceil(metrics.actualBoundingBoxDescent || px * 0.25);
     const pad = Math.ceil(px * 0.05);
     canvas.width = Math.max(1, Math.ceil(metrics.width) + pad * 2);
     canvas.height = Math.max(1, ascent + descent + pad * 2);
 
-    // Setting canvas dimensions resets context state; set the font again.
     ctx.font = `${px}px ${GLYPH_FONT_STACK}`;
     ctx.fillStyle = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
     ctx.textBaseline = 'alphabetic';
@@ -106,7 +89,6 @@ class GlyphRenderer {
   }
 }
 
-/** One measured segment of a laid-out line. */
 interface RichSeg {
   run: TextRun;
   width: number;
@@ -117,7 +99,6 @@ interface RichLine {
   width: number;
 }
 
-/** Render an SVG string to a high-DPI PNG data URL. */
 function svgToPng(svg: string, size: number): Promise<string> {
   return new Promise((resolve) => {
     const canvas = document.createElement('canvas');
@@ -141,12 +122,10 @@ interface LoadedImage {
   height: number;
 }
 
-/** Load an image and return its JPEG data plus natural dimensions (for aspect-correct placement). */
 function loadImage(url: string): Promise<LoadedImage> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'Anonymous';
-    // Without this a broken image left the export hanging forever.
     img.onerror = () => reject(new Error('Screenshot could not be loaded'));
     img.onload = () => {
       const canvas = document.createElement('canvas');
@@ -159,7 +138,6 @@ function loadImage(url: string): Promise<LoadedImage> {
   });
 }
 
-/** Load a screenshot record (Blob, or legacy data URL) for embedding. */
 async function loadScreenshot(shot: ScreenshotRecord): Promise<LoadedImage> {
   if (!shot.blob) {
     if (!shot.url) throw new Error('Screenshot has no image data');
@@ -173,7 +151,6 @@ async function loadScreenshot(shot: ScreenshotRecord): Promise<LoadedImage> {
   }
 }
 
-/** Strip leading `(n)` and trailing `- YouTube` from a tab title. */
 function cleanTitle(title: string): string {
   return title.replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/, '');
 }
@@ -219,17 +196,11 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
     if (y + needed > bottomLimit) newPage();
   };
 
-  // --- Unicode-safe rich text -------------------------------------------
-  // CP-1252 runs are typeset as real PDF text; anything else (emoji, other
-  // scripts, symbols) is browser-rendered via GlyphRenderer and embedded as an
-  // inline image, so no character can corrupt the line (see richText.ts).
-
   const measureRun = (run: TextRun, sizePt: number): number =>
     run.kind === 'text' ? doc.getTextWidth(run.value) : glyphs.measureWidthMm(run.value, sizePt);
 
-  /** Wrap `text` into lines of measured segments that fit `maxWidth`. */
   const layoutRich = (text: string, maxWidth: number, sizePt: number, style: 'normal' | 'bold'): RichLine[] => {
-    setText(sizePt, C.body, style); // font must be current for getTextWidth
+    setText(sizePt, C.body, style);
     const lines: RichLine[] = [];
     const spaceW = doc.getTextWidth(' ');
 
@@ -251,7 +222,6 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
         const wordW = segs.reduce((sum, s) => sum + s.width, 0);
 
         if (wordW > maxWidth) {
-          // A word wider than the column (URL, long emoji chain): break by cluster.
           if (cur.width > 0) append({ run: { kind: 'text', value: ' ' }, width: spaceW });
           for (const seg of segs) {
             for (const cluster of segmentRuns(seg.run.value)) {
@@ -270,18 +240,11 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
           cur.width += seg.width;
         }
       }
-      // Keep blank paragraphs as empty lines so intentional breaks survive.
       if (cur.segs.length > 0 || words.length === 0) lines.push(cur);
     }
     return lines;
   };
 
-  /**
-   * Draw laid-out lines, re-applying the text style on every line. This is
-   * deliberate: a mid-block page break runs footer(), which leaves the font at
-   * the small grey caption style — without re-applying here, text that spills
-   * onto the next page would render in the wrong size/colour.
-   */
   const drawRichLines = (
     lines: RichLine[],
     x: number,
@@ -344,7 +307,6 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
     doc.textWithLink(label, left + 3, y, { url: `${input.contentUrl}&t=${Math.floor(seconds)}s` });
   };
 
-  // --- Brand + title block ----------------------------------------------
   doc.addImage(logoPng, 'PNG', left, y - 0.5, 7, 7);
   setText(T.brand, C.ink, 'bold');
   doc.textWithLink('Clip Insights', left + 9, y + 4.6, { url: WEB_STORE_URL });
@@ -367,16 +329,12 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
   );
   y += 4;
 
-  // --- Summary -----------------------------------------------------------
   if (input.summary) {
     sectionHeader('Summary');
-    // The AI summary is markdown; the PDF typesets plain text, so convert
-    // (bullets survive, `**`/pipes don't). Paragraph breaks are preserved.
     richParagraph(markdownToPlainText(input.summary), T.lead, C.body);
     y += 7;
   }
 
-  // --- Key points (hanging indent so wrapped lines align under the text) -
   if (input.keypoints.length > 0) {
     sectionHeader('Key Points');
     const indent = 6;
@@ -391,7 +349,6 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
     y += 6;
   }
 
-  // --- Notes & screenshots ----------------------------------------------
   if (input.timeline.length > 0) {
     sectionHeader('Notes & Screenshots');
 
@@ -402,9 +359,7 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
         y += 7.5;
         const startY = y - 4;
         const startPage = page;
-        // User notes keep their intentional line breaks (Shift+Enter).
         richParagraph(item.data.text, T.body, C.body, { x: left + 5, width: contentW - 5 });
-        // Thin accent rail spanning the note body (only when it stays on one page).
         if (page === startPage) {
           doc.setDrawColor(C.accent[0], C.accent[1], C.accent[2]);
           doc.setLineWidth(1);
@@ -412,8 +367,6 @@ export async function generatePdf(input: PdfInput): Promise<PdfOutput> {
         }
         y += 6;
       } else {
-        // An image that is neither stored nor downloadable (offline, synced from
-        // another device) is left out rather than failing the whole PDF.
         if (!item.data.blob && !item.data.url) continue;
         const img = await loadScreenshot(item.data);
         const imgH = Math.min(contentW * (img.height / img.width), 150);

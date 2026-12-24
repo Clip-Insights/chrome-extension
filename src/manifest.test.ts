@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import manifest from '../manifest.config';
+import manifest, { createManifest } from '../manifest.config';
+import { UNPACKED_DEV_MANIFEST_KEY } from '../scripts/unpacked-dev-identity.mjs';
 
-/** Chrome host match: `*.` matches the host itself and any subdomain. */
 function hostMatches(pattern: string, url: string): boolean {
   const { protocol, hostname } = new URL(url);
   const [, scheme, host] = /^(\w+):\/\/([^/]+)\//.exec(pattern) ?? [];
@@ -29,5 +29,11 @@ describe('manifest host permissions', () => {
 
   it('keep content scripts on YouTube only', () => {
     expect(content.flatMap((script) => script.matches ?? [])).toEqual(['https://www.youtube.com/*']);
+  });
+
+  it('omits manifest.key in store builds and embeds the deterministic public dev key only when requested', () => {
+    expect((manifest as { key?: string }).key).toBeUndefined();
+    const unpacked = createManifest({ includeUnpackedDevKey: true }) as { key?: string };
+    expect(unpacked.key).toBe(UNPACKED_DEV_MANIFEST_KEY);
   });
 });

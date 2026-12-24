@@ -26,7 +26,6 @@ const AI_FEATURE_LABEL: Partial<Record<View, string>> = {
   chat: 'AI chat',
 };
 
-/** Top-level panel: owns feature hooks, view routing and keyboard shortcuts. */
 export function Panel() {
   const { show } = useToast();
   useStorageNotice();
@@ -45,8 +44,6 @@ export function Panel() {
     chat.reset();
   }, [timeline, insights, chat]);
 
-  // AI features need an account (the backend enforces this too); guests get a
-  // sign-up prompt instead of the feature view.
   const openAiView = useCallback(
     (target: View) => {
       if (auth.status === 'logged-in') {
@@ -59,14 +56,16 @@ export function Panel() {
     [auth.status],
   );
 
-  // Logged-in users get the settings view (profile, plan, usage, logout);
-  // guests go straight to login.
   const onAuthClick = useCallback(() => {
     setView(auth.status === 'logged-in' ? 'settings' : 'login');
   }, [auth.status]);
 
-  const onLogout = useCallback(() => {
-    auth.logout();
+  const onLogout = useCallback(async () => {
+    const ok = await auth.logout();
+    if (!ok) {
+      show('Could not sign out right now. Please try again.', 'error');
+      return;
+    }
     invalidatePlanInfo();
     setView('main');
     show('Successfully logged out.', 'success');
@@ -87,8 +86,6 @@ export function Panel() {
     return result;
   }, [auth]);
 
-  // Keyboard shortcuts (Ctrl+Shift+…). Latest handlers are read via a ref so the
-  // listener is attached once (ARCHITECTURE.md#styling-and-browser-behavior).
   const actionsRef = useRef<Record<string, () => void>>({});
   actionsRef.current = {
     S: () => void timeline.addScreenshot(),
