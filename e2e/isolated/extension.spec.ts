@@ -773,11 +773,17 @@ test.describe('strict CORS token refresh in real Chrome', () => {
       await page.locator('input.clipinsights__loginInputs[placeholder="Password"]').fill(SYNTHETIC_PASSWORD);
       await page.locator('#clipinsights__submitLogin').click();
 
-      // Strict CORS omits Access-Control-Allow-Origin for the unknown unpacked extension origin,
-      // so Chrome rejects the SW refresh request and the panel cannot remain signed in.
+      // Strict CORS does not allow the unknown unpacked extension origin, so Chrome blocks the
+      // SW refresh response and the panel cannot remain signed in.
       const unknownOrigin = `chrome-extension://${extensionId}`;
       await expect.poll(() => network.rejectedCorsOrigins).toContain(unknownOrigin);
+      // The button also reads "Sign in" while the refresh is in flight. The login view closes only
+      // after the refresh settles, so wait for that before checking the signed-out state.
+      await expect(page.locator('#clipinsights__loginContainer')).toHaveCount(0);
       await expect(page.locator('#clipinsights__loginBtn > span').first()).toHaveText('Sign in');
+      // Without a refreshed token the service worker never reaches an authenticated endpoint.
+      const workerPaths = network.apiCalls.filter((call) => call.origin === unknownOrigin).map((call) => call.path);
+      expect(new Set(workerPaths)).toEqual(new Set(['/api/account/refresh-token/']));
 
       // Also verify unknown origins are rejected directly on /api/account/refresh-token/.
       const corsProbe = await page.evaluate(async (apiOrigin) => {

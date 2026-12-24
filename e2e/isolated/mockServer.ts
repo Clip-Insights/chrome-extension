@@ -9,6 +9,9 @@ export const DEFAULT_PRODUCTION_CORS_ORIGINS = [
   'https://www.youtube.com',
   `chrome-extension://${PUBLISHED_STORE_EXTENSION_ID}`,
 ] as const;
+// The backend omits Access-Control-Allow-Origin for an unknown origin, but Playwright's
+// route.fulfill() then adds one that allows the caller. A value that never matches makes Chrome block it.
+const NON_MATCHING_CORS_ORIGIN = 'https://cors-rejected.e2e.invalid';
 export const SYNTHETIC_VIDEO_ID = 'e3isolated1';
 export const SYNTHETIC_VIDEO_URL = `https://www.youtube.com/watch?v=${SYNTHETIC_VIDEO_ID}`;
 export const SYNTHETIC_USER_ID = '00000000-0000-4000-8000-0000000000e3';
@@ -293,7 +296,7 @@ export class IsolatedNetworkController {
       };
     }
     this.rejectedCorsOrigins.push(origin);
-    return { Vary: 'Origin' };
+    return { 'Access-Control-Allow-Origin': NON_MATCHING_CORS_ORIGIN, Vary: 'Origin' };
   }
 
   private isAccessTokenExpired(request: Request): boolean {
