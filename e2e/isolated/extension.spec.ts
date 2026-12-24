@@ -12,6 +12,7 @@ import {
   UNPACKED_DEV_EXTENSION_ID,
   UNPACKED_DEV_MANIFEST_KEY,
 } from '../../scripts/unpacked-dev-identity.mjs';
+import packageJson from '../../package.json' with { type: 'json' };
 import { CLIP_DB_SCHEMAS } from '../../src/core/storage/testing/clipDbSchemas';
 import { addNote, notes, readAll, storageGet, syncFields, toasts } from '../helpers';
 import {
@@ -139,7 +140,7 @@ test('2. pending note survives a simulated extension update and service worker r
     },
     { nonceKey: STORAGE_NONCE_KEY, accessKey: ACCESS_TOKEN_KEY, refreshKey: REFRESH_TOKEN_KEY },
   );
-  expect(beforeUpdate.version).toBe('4.1.1');
+  expect(beforeUpdate.version).toBe(packageJson.version);
   expect(beforeUpdate.nonce).toBeTruthy();
   expect(beforeUpdate.accessToken).toBeTruthy();
   expect(beforeUpdate.refreshToken).toBeTruthy();
