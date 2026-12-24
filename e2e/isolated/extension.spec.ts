@@ -1,4 +1,12 @@
-import { expect, openSyntheticWatchPage, signInViaPanel, test, triggerSyncAlarm } from './fixtures';
+import {
+  compareExtensionVersions,
+  expect,
+  nextTestExtensionVersion,
+  openSyntheticWatchPage,
+  signInViaPanel,
+  test,
+  triggerSyncAlarm,
+} from './fixtures';
 import {
   PUBLISHED_STORE_EXTENSION_ID,
   UNPACKED_DEV_EXTENSION_ID,
@@ -23,6 +31,8 @@ import {
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SYNC_STATE_KEY = 'clipinsights_syncState';
 const STORAGE_NONCE_KEY = 'clipinsights_storageNonce';
+const ACCESS_TOKEN_KEY = 'clipinsights_accessToken';
+const REFRESH_TOKEN_KEY = 'clipinsights_refreshToken';
 
 function expectPanelHeight(metrics: { panelHeight: number; panelHeightVar: string }): void {
   expect(metrics.panelHeightVar, '--ci-panel-height resolves to a pixel length').toMatch(/^\d+(\.\d+)?px$/);
@@ -113,27 +123,55 @@ test('2. pending note survives a simulated extension update and service worker r
     deleted: false,
   });
 
-  const beforeUpdate = await serviceWorker.evaluate(async (nonceKey) => {
-    (globalThis as Record<string, unknown>).__e3UpdateMarker = 'v1';
-    const session = await chrome.storage.session.get(nonceKey);
-    return {
-      version: chrome.runtime.getManifest().version,
-      nonce: session[nonceKey] as string | undefined,
-    };
-  }, STORAGE_NONCE_KEY);
+  const beforeUpdate = await serviceWorker.evaluate(
+    async ({ nonceKey, accessKey, refreshKey }) => {
+      (globalThis as Record<string, unknown>).__e3UpdateMarker = 'v1';
+      const [session, local] = await Promise.all([
+        chrome.storage.session.get(nonceKey),
+        chrome.storage.local.get([accessKey, refreshKey]),
+      ]);
+      return {
+        version: chrome.runtime.getManifest().version,
+        nonce: session[nonceKey] as string | undefined,
+        accessToken: local[accessKey] as string | undefined,
+        refreshToken: local[refreshKey] as string | undefined,
+      };
+    },
+    { nonceKey: STORAGE_NONCE_KEY, accessKey: ACCESS_TOKEN_KEY, refreshKey: REFRESH_TOKEN_KEY },
+  );
+  expect(beforeUpdate.version).toBe('4.1.1');
   expect(beforeUpdate.nonce).toBeTruthy();
+  expect(beforeUpdate.accessToken).toBeTruthy();
+  expect(beforeUpdate.refreshToken).toBeTruthy();
+
+  const nextVersion = nextTestExtensionVersion(beforeUpdate.version);
+  expect(compareExtensionVersions(nextVersion, beforeUpdate.version)).toBeGreaterThan(0);
 
   isAfterUpdate = true;
-  const updatedWorker = await simulateExtensionUpdate('4.1.1');
+  const updatedWorker = await simulateExtensionUpdate(nextVersion);
   await pushArrivedAfterUpdate.promise;
 
-  const afterWorkerState = await updatedWorker.evaluate(() => ({
-    version: chrome.runtime.getManifest().version,
-    marker: (globalThis as Record<string, unknown>).__e3UpdateMarker ?? null,
-  }));
-  expect(afterWorkerState).toEqual({ version: '4.1.1', marker: null });
+  const afterWorkerState = await updatedWorker.evaluate(
+    async ({ accessKey, refreshKey }) => {
+      const local = await chrome.storage.local.get([accessKey, refreshKey]);
+      return {
+        version: chrome.runtime.getManifest().version,
+        marker: (globalThis as Record<string, unknown>).__e3UpdateMarker ?? null,
+        accessToken: local[accessKey] as string | undefined,
+        refreshToken: local[refreshKey] as string | undefined,
+      };
+    },
+    { accessKey: ACCESS_TOKEN_KEY, refreshKey: REFRESH_TOKEN_KEY },
+  );
+  expect(afterWorkerState.version).toBe(nextVersion);
+  expect(compareExtensionVersions(afterWorkerState.version, beforeUpdate.version)).toBeGreaterThan(0);
+  expect(afterWorkerState.marker).toBeNull();
+  expect(afterWorkerState.accessToken).toBe(beforeUpdate.accessToken);
+  expect(afterWorkerState.refreshToken).toBe(beforeUpdate.refreshToken);
+  expect(((await storageGet(updatedWorker, SYNC_STATE_KEY)) as { mode?: string } | undefined)?.mode).toBe('enabled');
 
   await openSyntheticWatchPage(page);
+  await expect(page.locator('#clipinsights__loginBtn > span').first()).toHaveText('Settings');
   await expect(notes(page)).toHaveText([pendingNoteText]);
 
   const nonceAfter = await updatedWorker.evaluate(
@@ -149,6 +187,8 @@ test('2. pending note survives a simulated extension update and service worker r
     clientId: beforeUpdateNote.clientId,
     text: pendingNoteText,
     contentId: SYNTHETIC_VIDEO_URL,
+    createdAt: beforeUpdateNote.createdAt,
+    updatedAt: beforeUpdateNote.updatedAt,
     syncStatus: 'pending',
     deleted: false,
   });

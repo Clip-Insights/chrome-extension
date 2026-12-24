@@ -39,6 +39,31 @@ async function waitForExtensionWorker(context: BrowserContext, extensionId: stri
   return worker;
 }
 
+function parseExtensionVersion(version: string): number[] {
+  const parts = version.split('.');
+  if (parts.length === 0 || parts.length > 4 || parts.some((p) => !/^\d+$/.test(p))) {
+    throw new Error(`Invalid Chrome extension version: ${version}`);
+  }
+  return parts.map(Number);
+}
+
+export function compareExtensionVersions(a: string, b: string): number {
+  const left = parseExtensionVersion(a);
+  const right = parseExtensionVersion(b);
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export function nextTestExtensionVersion(currentVersion: string): string {
+  const nums = parseExtensionVersion(currentVersion);
+  nums[nums.length - 1] += 1;
+  return nums.join('.');
+}
+
 export interface IsolatedFixtures {
   manifestKey: string | undefined;
   autoAllowExtensionOrigin: boolean;
@@ -148,6 +173,11 @@ export const test = base.extend<IsolatedFixtures>({
     await use(async (nextVersion: string) => {
       const manifestPath = path.join(extensionDir, 'manifest.json');
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version: string };
+      if (compareExtensionVersions(nextVersion, manifest.version) <= 0) {
+        throw new Error(
+          `Expected simulated update version ${nextVersion} to be strictly higher than current manifest version ${manifest.version}`,
+        );
+      }
       manifest.version = nextVersion;
       writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 
