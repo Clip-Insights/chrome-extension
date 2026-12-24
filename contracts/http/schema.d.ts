@@ -250,7 +250,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 400: a missing or rejected Google token (`error`). 503: Google could not be reached. 401: a rejected Authorization header. */
+        /** @description 400: a missing or rejected Google token (`error`). 503: Google could not be reached. 401: a rejected Authorization header, or the account was deleted during the sign-in. */
         post: operations["account_google_login_create"];
         delete?: never;
         options?: never;
