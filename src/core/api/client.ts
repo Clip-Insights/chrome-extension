@@ -5,6 +5,7 @@ import {
   parseLimitRefusal,
   parseLoginResponse,
   parseMyPlanResponse,
+  parseRefreshResponse,
   parseSummaryResponse,
   parseUserProfile,
   type LimitRefusal,
@@ -161,27 +162,43 @@ export function googleLogin(idToken: string): Promise<{ ok: boolean; data: Googl
   }).then(async (r) => ({ ok: r.ok, data: (await r.json()) as GoogleLoginResponse }));
 }
 
+const REFRESH_TIMEOUT_MS = 15_000;
+
 type RefreshTokenOutcome =
-  | { ok: true; access: string }
+  | { ok: true; access: string; refresh?: string }
   | {
       ok: false;
       rejected: boolean;
     };
 
 export async function requestAccessTokenRefresh(refresh: string): Promise<RefreshTokenOutcome> {
-  const response = await fetch(`${API_URL}/api/account/refresh-token/`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh }),
-  });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS) : null;
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/api/account/refresh-token/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch {
+    return { ok: false, rejected: false };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
   if (!response.ok) {
     return { ok: false, rejected: response.status === 400 || response.status === 401 || response.status === 403 };
   }
-  const data = (await response.json().catch(() => ({}))) as { access?: unknown };
-  if (typeof data.access !== 'string' || !data.access) {
+  const data: unknown = await response.json().catch(() => null);
+  try {
+    const parsed = parseRefreshResponse(data);
+    return parsed.refresh
+      ? { ok: true, access: parsed.access, refresh: parsed.refresh }
+      : { ok: true, access: parsed.access };
+  } catch {
     return { ok: false, rejected: false };
   }
-  return { ok: true, access: data.access };
 }
 
 export async function fetchSummary(

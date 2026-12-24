@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiAuthError, ApiLimitError, fetchMyPlan, fetchProfile, fetchSummary, login, registerTokenRefresher, streamChat } from './client';
+import { ApiAuthError, ApiLimitError, fetchMyPlan, fetchProfile, fetchSummary, login, registerTokenRefresher, requestAccessTokenRefresh, streamChat } from './client';
 import {
   ContractError,
   loginErrorMessage,
@@ -11,9 +11,11 @@ import {
   parseLimitRefusal,
   parseLoginResponse,
   parseMyPlanResponse,
+  parseRefreshResponse,
   parseSummaryResponse,
   parseUserProfile,
   type MyPlanResponse,
+  type RefreshedToken,
   type UserProfile,
 } from './contracts';
 
@@ -70,6 +72,7 @@ const profileOp = operation('profile.json', 'profile_get');
 const plansMeOp = operation('my_plan_and_quota.json', 'plans_me');
 const summaryOp = operation('my_plan_and_quota.json', 'summary_create');
 const chatRefusalOp = operation('my_plan_and_quota.json', 'chat_limit_refusal');
+const tokenRefreshOp = operation('account.json', 'token_refresh');
 
 const PARSED: { op: Operation; parse: (body: unknown) => unknown }[] = [
   { op: loginOp, parse: parseLoginResponse },
@@ -77,6 +80,7 @@ const PARSED: { op: Operation; parse: (body: unknown) => unknown }[] = [
   { op: plansMeOp, parse: parseMyPlanResponse },
   { op: summaryOp, parse: parseSummaryResponse },
   { op: chatRefusalOp, parse: parseLimitRefusal },
+  { op: tokenRefreshOp, parse: parseRefreshResponse },
 ];
 
 function acceptedSamples(op: Operation): [string, Sample][] {
@@ -123,7 +127,7 @@ describe('contracts/http lock', () => {
 
   it('pins every contract file the parsers replay', () => {
     expect(Object.keys(lock.sha256)).toEqual(
-      expect.arrayContaining(['email_login.json', 'profile.json', 'my_plan_and_quota.json']),
+      expect.arrayContaining(['email_login.json', 'profile.json', 'my_plan_and_quota.json', 'account.json']),
     );
   });
 });
@@ -216,6 +220,20 @@ describe('typed surfaces', () => {
 
   it('returns only the tokens from a login', () => {
     expect(parseLoginResponse(loginOp.success.body)).toEqual({ token: { access: '<jwt>', refresh: '<jwt>' } });
+  });
+
+  it('handles optional refresh token in token_refresh for both default and rotated modes', async () => {
+    const defaultReply: RefreshedToken = parseRefreshResponse(tokenRefreshOp.success.body);
+    expect(defaultReply).toEqual({ access: '<jwt>' });
+    const rotatedReply: RefreshedToken = parseRefreshResponse(tokenRefreshOp.variants?.rotated.body);
+    expect(rotatedReply).toEqual({ access: '<jwt>', refresh: '<jwt>' });
+
+    serve(tokenRefreshOp.success);
+    expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: true, access: '<jwt>' });
+    serve(tokenRefreshOp.variants?.rotated as Sample);
+    expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: true, access: '<jwt>', refresh: '<jwt>' });
+    serve(tokenRefreshOp.error.rotated_token);
+    expect(await requestAccessTokenRefresh('<jwt>')).toEqual({ ok: false, rejected: true });
   });
 });
 

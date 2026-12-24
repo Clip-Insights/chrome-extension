@@ -2,7 +2,7 @@ import { login as apiLogin, googleLogin as apiGoogleLogin, registerTokenRefreshe
 import { getGoogleIdToken } from '@/core/auth/googleLogin';
 import { GOOGLE_EXTENSION_CLIENT_ID } from '@/core/api/env';
 import { notifyAuthChanged } from '@/core/sync/messages';
-import { clearTokens, getToken, storeToken } from './tokenStore';
+import { clearTokens, getToken, storeTokenPair } from './tokenStore';
 import { tokenUserId, tryRefresh } from './tokens';
 
 export type { AuthStatus } from './tokens';
@@ -17,8 +17,7 @@ export async function login(email: string, password: string): Promise<LoginResul
   try {
     const outcome = await apiLogin(email, password);
     if (!outcome.ok) return { ok: false, message: outcome.message };
-    await storeToken('access', outcome.token.access);
-    await storeToken('refresh', outcome.token.refresh);
+    await storeTokenPair({ access: outcome.token.access, refresh: outcome.token.refresh });
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch {
@@ -37,8 +36,7 @@ export async function googleLogin(): Promise<LoginResult> {
       const err = (data as { error?: string }).error;
       return { ok: false, message: err ?? 'Google login failed.' };
     }
-    await storeToken('access', data.token.access);
-    await storeToken('refresh', data.token.refresh);
+    await storeTokenPair({ access: data.token.access, refresh: data.token.refresh });
     notifyAuthChanged();
     return { ok: true, message: 'Signed in' };
   } catch (err) {

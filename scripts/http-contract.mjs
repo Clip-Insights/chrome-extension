@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import openapiTS, { astToString } from "openapi-typescript";
 
-const fixtures = ["email_login", "profile", "my_plan_and_quota"];
+const fixtures = ["email_login", "profile", "my_plan_and_quota", "account"];
 const repository = "Clip-Insights/backend";
 const [checkout, revision, ...extra] = process.argv.slice(2);
 if (process.argv.length > 2 && (!checkout || !/^[a-f0-9]{40}$/.test(revision ?? "") || extra.length)) {
@@ -38,7 +38,9 @@ if (checkout) {
   const paths = {};
   for (const body of Object.values(files)) {
     for (const { routes, method } of JSON.parse(body).operations) {
-      const path = routes.canonical;
+      const path = routes.route_template
+        ? routes.route_template.replace(/<(?:\w+:)?(\w+)>/g, "{$1}")
+        : routes.canonical;
       const verb = method.toLowerCase();
       const operation = source.paths[path]?.[verb];
       if (!operation) throw new Error("Missing operation " + path);

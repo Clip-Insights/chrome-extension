@@ -435,4 +435,81 @@ describe('auth refresh recovery (session + client + tokens)', () => {
     expect(await getToken('access')).toBe(userBAccess);
     expect(await getToken('refresh')).toBe(userBRefresh);
   });
+
+  it('persists a rotated refresh token and sends it on the next refresh', async () => {
+    const rotatedRefresh = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 172_800, jti: 'ref-rotated-1' });
+    const rotatedRefresh2 = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 259_200, jti: 'ref-rotated-2' });
+    const freshAccess2 = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 600, jti: 'acc-fresh-2' });
+    await storeToken('access', EXPIRED_ACCESS);
+    await storeToken('refresh', VALID_REFRESH);
+
+    const seenRefreshTokens: string[] = [];
+    let activeAccess = FRESH_ACCESS;
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/account/refresh-token/')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { refresh?: string };
+        seenRefreshTokens.push(body.refresh ?? '');
+        if (body.refresh === VALID_REFRESH) {
+          return jsonResponse({ access: FRESH_ACCESS, refresh: rotatedRefresh });
+        }
+        if (body.refresh === rotatedRefresh) {
+          activeAccess = freshAccess2;
+          return jsonResponse({ access: freshAccess2, refresh: rotatedRefresh2 });
+        }
+        return jsonResponse({ detail: 'Token is blacklisted', code: 'token_not_valid' }, 401);
+      }
+      if (url.endsWith('/api/account/profile/')) {
+        if (bearerOf(init) === activeAccess) return jsonResponse(SAMPLE_PROFILE);
+        return jsonResponse({ detail: 'Expired' }, 401);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    expect(await fetchProfile(EXPIRED_ACCESS)).toEqual(SAMPLE_PROFILE);
+    expect(await getToken('access')).toBe(FRESH_ACCESS);
+    expect(await getToken('refresh')).toBe(rotatedRefresh);
+
+    activeAccess = freshAccess2;
+    expect(await fetchProfile(FRESH_ACCESS)).toEqual(SAMPLE_PROFILE);
+    expect(seenRefreshTokens).toEqual([VALID_REFRESH, rotatedRefresh]);
+    expect(await getToken('access')).toBe(freshAccess2);
+    expect(await getToken('refresh')).toBe(rotatedRefresh2);
+  });
+
+  it('recovers when another context rotates the same user refresh token while a refresh is in flight', async () => {
+    const rotatedRefresh = makeJwt({ user_id: 'u-1', exp: NOW_SEC + 172_800, jti: 'ref-other-ctx' });
+    await storeToken('access', EXPIRED_ACCESS);
+    await storeToken('refresh', VALID_REFRESH);
+
+    const refreshGate = deferred<Response>();
+    let refreshCalls = 0;
+
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/account/refresh-token/')) {
+        refreshCalls += 1;
+        return refreshGate.promise;
+      }
+      if (url.endsWith('/api/account/profile/')) {
+        if (bearerOf(init) === FRESH_ACCESS) return jsonResponse(SAMPLE_PROFILE);
+        return jsonResponse({ detail: 'Expired' }, 401);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const profilePromise = fetchProfile(EXPIRED_ACCESS);
+    await vi.waitFor(() => {
+      expect(refreshCalls).toBe(1);
+    });
+
+    await storeToken('access', FRESH_ACCESS);
+    await storeToken('refresh', rotatedRefresh);
+
+    refreshGate.resolve(jsonResponse({ detail: 'Token is blacklisted', code: 'token_not_valid' }, 401));
+
+    expect(await profilePromise).toEqual(SAMPLE_PROFILE);
+    expect(await getToken('access')).toBe(FRESH_ACCESS);
+    expect(await getToken('refresh')).toBe(rotatedRefresh);
+  });
 });

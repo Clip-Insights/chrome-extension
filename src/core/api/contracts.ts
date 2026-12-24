@@ -7,6 +7,7 @@ export type UsageCounter = Schemas['UsageCounter'];
 export type MyPlanResponse = Schemas['MyPlanResponse'];
 export type UserProfile = Schemas['UserProfile'];
 export type TokenPair = Schemas['TokenPair'];
+export type RefreshedToken = Schemas['RefreshedToken'];
 type LoginTokens = Pick<Schemas['LoginResponse'], 'token'>;
 
 export interface SummarySuccess {
@@ -171,6 +172,18 @@ export function parseLoginResponse(value: unknown): LoginTokens {
       refresh: credential('refresh'),
     },
   };
+}
+
+export function parseRefreshResponse(value: unknown): RefreshedToken {
+  const body = object(value, '');
+  const access = string(body.access, 'access');
+  if (!access.trim()) throw new ContractError('access', 'a non-empty token');
+  if (body.refresh === undefined) {
+    return { access };
+  }
+  const refresh = string(body.refresh, 'refresh');
+  if (!refresh.trim()) throw new ContractError('refresh', 'a non-empty token');
+  return { access, refresh };
 }
 
 export function parseSummaryResponse(value: unknown): SummaryResult {

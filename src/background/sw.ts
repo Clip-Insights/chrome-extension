@@ -1,10 +1,14 @@
 import { GOOGLE_LOGIN_MSG, type GoogleLoginRequest } from '@/core/auth/googleLogin';
+import { isAuthRefreshRequest, markServiceWorkerRefreshCoordinator } from '@/core/auth/tokens';
 import { isNonceRequest } from '@/core/storage/protocol';
 import { isAuthChanged, isOpenContent, isSyncKick } from '@/core/sync/messages';
+import { handleAuthRefreshMessage } from './authRefresh';
 import { handleGoogleLoginMessage } from './googleAuth';
 import { getStorageNonce } from './storageNonce';
 import { openContent } from './sync/content';
 import { requestSync } from './sync/engine';
+
+markServiceWorkerRefreshCoordinator(true);
 
 const SYNC_ALARM = 'clipinsights-sync';
 const SYNC_PERIOD_MINUTES = 5;
@@ -36,6 +40,14 @@ let kickTimer: ReturnType<typeof setTimeout> | undefined;
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
+
+  if (isAuthRefreshRequest(message)) {
+    handleAuthRefreshMessage(message, sender).then(
+      (result) => sendResponse(result),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
+  }
 
   if (isNonceRequest(message)) {
     getStorageNonce().then(
