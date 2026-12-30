@@ -162,8 +162,8 @@
 .clipinsights__button-container > .clipinsights__button > span:not(.clipinsights__btnTooltip),
 #clipinsights__loginBtnContainer > .clipinsights__button > span:not(.clipinsights__btnTooltip) {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: clip;
+  /* Let descenders extend below the tight line box. */
+  overflow: clip visible;
 }
 
 .clipinsights__button-container > .clipinsights__button svg,

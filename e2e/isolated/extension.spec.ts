@@ -481,6 +481,9 @@ for (const panelWidth of [320, 360] as const) {
           withinHorizontally: rect.left >= bodyRect.left - 0.5 && rect.right <= bodyRect.right + 0.5,
           withinVertically: rect.top >= bodyRect.top - 0.5 && rect.bottom <= bodyRect.bottom + 0.5,
           labelClipped: label ? label.scrollWidth > label.clientWidth + 1 : false,
+          labelClippedVertically: label
+            ? getComputedStyle(label).overflowY !== 'visible' && label.scrollHeight > label.clientHeight
+            : false,
           labelText: label?.textContent ?? null,
         };
       });
@@ -507,6 +510,10 @@ for (const panelWidth of [320, 360] as const) {
       expect(
         control.labelClipped,
         `#${control.id} label "${control.labelText}" must not clip horizontally at ${panelWidth}px`,
+      ).toBe(false);
+      expect(
+        control.labelClippedVertically,
+        `#${control.id} label "${control.labelText}" must not clip vertically at ${panelWidth}px`,
       ).toBe(false);
     }
 
