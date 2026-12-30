@@ -37,3 +37,11 @@ describe('manifest host permissions', () => {
     expect(unpacked.key).toBe(UNPACKED_DEV_MANIFEST_KEY);
   });
 });
+
+describe('manifest description', () => {
+  it('fits the 132 characters the Chrome Web Store allows', () => {
+    const { description } = manifest as { description?: string };
+    expect(description).toBeTruthy();
+    expect(description?.length).toBeLessThanOrEqual(132);
+  });
+});
