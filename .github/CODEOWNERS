@@ -9,6 +9,8 @@
 /docs/RELEASE.md @anaswaleedtahir @zubayr-ahmad
 # Runbooks and L3 governance: release approvers review them.
 /AGENTS.md @anaswaleedtahir @zubayr-ahmad
+/CLAUDE.md @anaswaleedtahir @zubayr-ahmad
+/ENGINEERING.md @anaswaleedtahir @zubayr-ahmad
 /docs/OPERATIONS.md @anaswaleedtahir @zubayr-ahmad
 /scripts/factory/governance.json @anaswaleedtahir @zubayr-ahmad
 /scripts/verify-artifact* @anaswaleedtahir

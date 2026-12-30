@@ -7,7 +7,7 @@
 
 ## Context
 
-Notes, screenshots, summaries and key points live in the IndexedDB database `YouTubeNotesDatabase`. Users upgrading from v3 and earlier 4.x releases must keep the data they already have, so [AGENTS.md](../../AGENTS.md) marks the schema as frozen.
+Notes, screenshots, summaries and key points live in the IndexedDB database `YouTubeNotesDatabase`. Users upgrading from v3 and earlier 4.x releases must keep the data they already have, so [ENGINEERING.md](../../ENGINEERING.md) marks the schema as frozen.
 
 "Frozen" was ambiguous: it could mean "no change to the database structure" or "no change to any record at all". Release 4.0.6 needed to add fields to screenshot records (`blob`, `width`, `height`) to fix slow panel loads, which raised the question.
 
