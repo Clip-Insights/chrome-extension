@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Short records of decisions that are easy to misread from the code alone. Each one states the context, the decision, and what follows from it. When a rule in [AGENTS.md](../../AGENTS.md) or [ARCHITECTURE.md](../../ARCHITECTURE.md) points here, the ADR is the authority on what the rule means.
+Short records of decisions that are easy to misread from the code alone. Each one states the context, the decision, and what follows from it. When a rule in [ENGINEERING.md](../../ENGINEERING.md) or [ARCHITECTURE.md](../../ARCHITECTURE.md) points here, the ADR is the authority on what the rule means.
 
 | # | Title | Status |
 |---|---|---|

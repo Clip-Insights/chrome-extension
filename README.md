@@ -64,7 +64,7 @@ Release approvers are `@anaswaleedtahir` and `@zubayr-ahmad` (confirmed 21 Decem
 
 ## Explore further
 
-[Detailed architecture](./ARCHITECTURE.md) · [Release notes](./docs/releases/README.md) · [Permissions and data flow](./docs/policies.md) · [Contributing](./AGENTS.md)
+[Detailed architecture](./ARCHITECTURE.md) · [Release notes](./docs/releases/README.md) · [Permissions and data flow](./docs/policies.md) · [Contributing](./ENGINEERING.md)
 
 [Validation runbook](./docs/VALIDATION.md) covers the inspected baseline, reproducible checks, compatibility, ownership, and release recovery.
 

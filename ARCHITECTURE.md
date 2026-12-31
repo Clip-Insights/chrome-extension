@@ -166,4 +166,4 @@ Vitest covers pure core logic, including transcript slicing and caching, stream 
 
 For visual changes, serve `render-harness.html` over local HTTP and inspect all views at approximately 360px and 320px widths. Check for clipped controls, horizontal overflow, and inconsistent panel heights. The harness uses the real stylesheet but does not replace a live-extension check.
 
-Reload the unpacked extension after every production rebuild. Contributor rules are in [AGENTS.md](./AGENTS.md).
+Reload the unpacked extension after every production rebuild. Contributor rules are in [ENGINEERING.md](./ENGINEERING.md).
