@@ -14,6 +14,19 @@
 -->
 - [ ] <!-- Outcome --> | <!-- path to a test or manual: observation -->
 
+## Before and after
+
+<!-- Attach before and after videos for animation, routing or interaction changes.
+For static layout or styling changes, attach paired screenshots. Use the same
+viewport, data and steps. Include both formats when separate changes need them.
+For nonvisual work, show comparable test or command output. Redact sensitive
+data. Use links reviewers can open. Explain any missing evidence. -->
+
+- Scenario and steps:
+- Before (base revision and evidence):
+- After (tested revision and evidence):
+- Observed difference:
+
 ## Verification
 
 - [ ] Ran `./scripts/verify`
